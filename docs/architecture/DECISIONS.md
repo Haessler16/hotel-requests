@@ -1,6 +1,9 @@
 # Decisiones de arquitectura (ADRs)
 
-Registro de las decisiones técnicas tomadas para la Ficha 01, con su contexto y consecuencias. El formato es deliberadamente breve; cada ADR enlaza al código o documento relevante.
+Registro de las decisiones técnicas tomadas para las Fichas 01 y 02, con su contexto y consecuencias. El formato es deliberadamente breve; cada ADR enlaza al código o documento relevante.
+
+- **Ficha 01**: ADR-001 a ADR-014 (prototipo Next.js, dominio, mocks, i18n, PWA, alcance sin backend).
+- **Ficha 02**: ADR-015 a ADR-021 (modelo de datos PostgreSQL/Supabase local, multi-tenancy, herencia, catálogos base, departamentos, RLS restrictiva, borrado/seed).
 
 ---
 
@@ -91,7 +94,7 @@ Los errores de dominio usan `RepositoryError` con códigos técnicos (`INVALID_I
 
 **Decisión**: `resolveEffectiveCatalog()` fusiona catálogos activos de organización (`propertyId: null`) y de propiedad por `article.key`; la propiedad sobrescribe u oculta (`isActive: false`) artículos heredados y añade propios; se ordena por `sortOrder`. La función es pura y se usa tanto en la UI (`useEffectiveCatalog`) como en la validación de creación del store.
 
-**Consecuencias**: el catálogo efectivo es siempre derivado (no se persiste duplicado). Los nombres de artículo se copian como snapshot en `RequestItem` para que cambios futuros de catálogo no alteren solicitudes históricas. Ver [MULTI_TENANCY.md](MULTI_TENANCY.md#herencia-de-catálogos).
+**Consecuencias**: el catálogo efectivo es siempre derivado (no se persiste duplicado). Los nombres de artículo se copian como snapshot en `RequestItem` para que cambios futuros de catálogo no alteren solicitudes históricas. Ver [MULTI_TENANCY.md](MULTI_TENANCY.md#relación-con-el-prototipo-mock-vs-base-de-datos).
 
 ---
 
@@ -185,9 +188,95 @@ Los errores de dominio usan `RepositoryError` con códigos técnicos (`INVALID_I
 
 ---
 
+## ADR-015: Esquema PostgreSQL/Supabase local con migraciones versionadas y esquema interno `app`
+
+**Contexto**: la Ficha 02 pide el primer modelo de datos completo y multi-tenant, con constraints, índices, triggers, RLS preliminar y pruebas, sin tocar producción ni conectar la app.
+
+**Decisión**: crear migraciones SQL en `supabase/migrations/` (7 archivos con timestamp del 2026-12-29) aplicadas solo en PostgreSQL 17 local (Supabase CLI 3.5.0 + Docker). El esquema `public` contiene las 12 tablas de negocio, 3 vistas y 3 funciones resolutoras; el esquema interno `app` (no expuesto por la API) contiene helpers y funciones de trigger. Todo se prueba con pgTAP y `supabase db lint`.
+
+**Consecuencias**: el modelo es reproducible con `supabase db reset`; los cambios futuros deben ir en nuevas migraciones. No hay proyecto remoto ni `supabase link`. El prototipo no se conecta a la base. Ver [MIGRATIONS.md](../database/MIGRATIONS.md).
+
+---
+
+## ADR-016: Aislamiento multi-tenant con `organization_id`, FKs compuestas y columnas de alcance inmutables
+
+**Contexto**: una cadena puede tener varias propiedades y varios hoteles independientes pueden compartir el SaaS; las relaciones no deben poder cruzar organización/propiedad por error de aplicación.
+
+**Decisión**: `organizations` es el tenant raíz y `properties` la unidad operativa. Las tablas hijas llevan `organization_id` y FKs compuestas contra claves únicas del padre: `(property_id, organization_id) → properties(id, organization_id)` y `(floor_id, property_id, organization_id) → floors(id, property_id, organization_id)` en `rooms`. Las columnas de alcance (`organization_id`, `property_id`, `department_id`, `key` según tabla) son inmutables mediante triggers (`app.enforce_immutable_columns` o específicos). La resolución de URL usa `resolve_property_by_slugs(org_slug, property_slug)` para evitar colisiones de slug entre tenants.
+
+**Consecuencias**: la integridad multi-tenant no depende solo de la aplicación; mover una entidad de tenant/propiedad exige crear una nueva. Los tests cubren aislamiento de habitaciones, departamentos, settings y catálogos entre organizaciones y propiedades hermanas. Ver [RELATIONSHIPS.md](../database/RELATIONSHIPS.md).
+
+---
+
+## ADR-017: Configuración heredable con precedencia propiedad > organización > default del sistema
+
+**Contexto**: se pide que las propiedades hereden configuración de la organización sin copiarla a cada propiedad, y que solo los overrides se guarden localmente, sin versionado complejo.
+
+**Decisión**:
+- Columnas de idioma/zona horaria en `properties` nullable (`NULL` = heredar de `organizations`), con vista `property_effective_config` y sus orígenes (`property` \| `organization`).
+- Tablas `setting_definitions` (tipo + default del sistema), `organization_settings` y `property_settings` (solo overrides); resolución con `get_effective_setting()` y vista `property_effective_settings` con origen (`property` \| `organization` \| `system_default`).
+- Triggers validan tipos de valor, límites de 4096 bytes, timezone IANA y coherencia de locales efectivos (incluido impedir cambios de organización que dejen propiedades heredadas inconsistentes).
+
+**Consecuencias**: cambiar un valor heredado en la organización afecta a todas las propiedades que lo heredan sin migración de datos; un override local nunca afecta a la organización ni a propiedades hermanas. La definición `catalog.allow_property_overrides` queda reservada sin aplicar todavía. Ver [SCHEMA.md](../database/SCHEMA.md) y [RELATIONSHIPS.md](../database/RELATIONSHIPS.md#herencia-y-precedencia).
+
+---
+
+## ADR-018: Catálogos base sin duplicar artículos; overrides por ítem local y resolución derivada
+
+**Contexto**: el mock duplica artículos por propiedad y fusiona por `key`; para la base se pide una estructura base de catálogos con artículos compartidos/propios, overrides y sin duplicación ni modificación accidental entre hoteles (la funcionalidad completa llega en Ficha 05).
+
+**Decisión**:
+- `articles` con `property_id NULL` = compartido por la organización; `NOT NULL` = propio de esa propiedad; `key` única por ámbito con índices parciales y trigger anti-colisión entre ámbitos de la misma organización+departamento.
+- `catalogs`: plantilla de organización (`property_id NULL`, máx. 1 por departamento) o catálogo local (`property_id NOT NULL`, máx. 1 por departamento), único con `NULLS NOT DISTINCT`.
+- `catalog_articles`: membresía con overrides (`name`, `description`, `image_url`, `sort_order`, `is_active`, `availability`); prohibidos en catálogo de organización; en catálogo local solo artículos compartidos o propios de esa propiedad.
+- `resolve_property_catalog(property_id, department_key)` fusiona por `article_id` (no por `key`), aplica overrides locales, permite ocultar con `is_active_override = false`, excluye inactivos y respeta el setting `catalog.inherit_from_organization` (precedencia propiedad → organización → default).
+
+**Consecuencias**: no se duplican artículos compartidos; modificar un override de una propiedad no altera el artículo compartido ni a otras propiedades. La UI mock sigue con su propio modelo y resolver; la conciliación será en la ficha de integración. `catalog.allow_property_overrides` está definido/sembrado pero no aplicado. Ver [SCHEMA.md](../database/SCHEMA.md) y [RELATIONSHIPS.md](../database/RELATIONSHIPS.md#4-catálogos-y-artículos-articles--catalogs--catalog_articles).
+
+---
+
+## ADR-019: Departamentos globales con clave estable (`governance`, `maintenance`, `room_service`) y habilitación por propiedad
+
+**Contexto**: los departamentos base deben tener claves estables y el modelo debe extenderse a nuevos departamentos; cada hotel decide qué departamentos ofrece. El prototipo usaba `housekeeping` como clave de Governança.
+
+**Decisión**: `departments` es un catálogo global con `key` única e inmutable (`^[a-z][a-z0-9_]{1,39}$`), `default_name`, `description` e `is_system` (no eliminable ni degradable si es sistema). Claves base: `governance`, `maintenance`, `room_service`. `property_departments` asocia departamento ↔ propiedad con `display_name`/`description` opcionales (`NULL` = heredar), `is_enabled`, `sort_order` y `settings` JSONB acotado; ÚNICO `(property_id, department_id)`. La vista `property_departments_effective` resuelve el nombre efectivo.
+
+**Consecuencias**: la UI mock **no se modifica** y conserva `housekeeping`; el mapeo `housekeeping (mock) ↔ governance (SQL)` queda documentado en [MULTI_TENANCY.md](MULTI_TENANCY.md#relación-con-el-prototipo-mock-vs-base-de-datos). Añadir un departamento en SQL no requiere migración de esquema; el prototipo seguirá requiriendo actualización de sus uniones tipadas cuando se conecte.
+
+---
+
+## ADR-020: RLS restrictiva por defecto en Ficha 02 (0 políticas, sin privilegios de cliente, `service_role` solo servidor)
+
+**Contexto**: la Ficha 03 definirá membresías y políticas; antes de eso la base no debe quedar accidentalmente expuesta.
+
+**Decisión**:
+- Habilitar RLS en las 12 tablas de `public` sin crear políticas (denegación por defecto).
+- Revocar todo privilegio de tablas, secuencias, funciones y `CREATE` de `public` para `PUBLIC`/`anon`/`authenticated`; revocar privilegios por defecto de `postgres` en `public` para `anon`/`authenticated`/`PUBLIC`; mantener `service_role` como único rol con acceso (solo servidor).
+- Mantener helpers/triggers en `app` (no expuesto); conceder a `authenticated` y `service_role` solo `USAGE`/`EXECUTE` en `app` para triggers.
+- Vistas `security_invoker = true` y funciones de negocio `SECURITY INVOKER` con `search_path = ''`; funciones de negocio ejecutables solo por `service_role` hasta Ficha 03.
+
+**Consecuencias**: ningún usuario final puede leer ni escribir todavía; la app no se conecta. La Ficha 03 deberá añadir `memberships`/roles, helpers de autorización, políticas explícitas y `GRANT` por operación, con pruebas de aislamiento con roles reales. Las migraciones futuras deben conceder permisos explícitamente porque los defaults ya no exponen objetos a `anon`/`authenticated`. Ver [SECURITY_PRINCIPLES.md](../security/SECURITY_PRINCIPLES.md) y [MULTI_TENANCY.md](MULTI_TENANCY.md#diseño-de-rls-y-roles-para-la-ficha-03-propuesta-no-implementada).
+
+---
+
+## ADR-021: Borrado seguro (`RESTRICT` + desactivación lógica), timestamps por trigger y seed local idempotente
+
+**Contexto**: se pide evitar cascadas destructivas sobre datos futuros (estancias, solicitudes), preferir desactivación lógica, mantener `created_at`/`updated_at` coherentes y tener un seed de desarrollo reproducible sin datos de producción.
+
+**Decisión**:
+- FKs `ON DELETE RESTRICT` por defecto en entidades operativas; excepciones acotadas: `CASCADE` solo en configuración (`organization_settings`, `property_settings`) y membresías (`catalog_articles` al borrar un catálogo).
+- Desactivación lógica: `organizations.status`/`properties.status` (`active` \| `suspended`), `rooms.status` (`active` \| `inactive`), `property_departments.is_enabled`, `catalogs.is_active`, `articles.is_active`, `catalog_articles.is_active_override`. No existe procedimiento de borrado de organización con propiedades.
+- Trigger `app.set_updated_at()` en las 12 tablas con `updated_at`.
+- `supabase/seed.sql`: solo desarrollo local, transaccional, UUID deterministas, `ON CONFLICT DO UPDATE`; datos *Hotel Requests Demo* / *Hotel Curitiba Demo* (3 pisos, 9 habitaciones, 3 departamentos, 3 `property_departments`, 2 definiciones). Los datos de referencia de producción deberán ir por migración controlada.
+- El seed y el esquema no se conectan al prototipo: los mocks de la Ficha 01 se conservan intactos.
+
+**Consecuencias**: eliminar organización/propiedad/piso con datos falla en base de datos; las entidades se suspenden/desactivan. Los tests verifican la idempotencia del seed (ejecutado dos veces mantiene los conteos) y las restricciones de borrado. Ver [RELATIONSHIPS.md](../database/RELATIONSHIPS.md#borrado-y-desactivación) y [MIGRATIONS.md](../database/MIGRATIONS.md).
+
+---
+
 ## Preguntas abiertas para revisión
 
-Estas decisiones se tomaron para poder entregar un prototipo coherente, pero conviene confirmarlas antes de la Ficha 02:
+Estas decisiones se tomaron para poder entregar el prototipo y la capa de datos coherentes, pero conviene confirmarlas antes de la Ficha 03:
 
 1. **Tercer departamento**: ¿se confirma `room_service` (Serviço de Quarto / Servicio a la Habitación / Room Service) como departamento operativo, o el catálogo real de departamentos es otro (p. ej. conserjería, spa, restaurante)?
 2. **Avance de estados desde recepción**: hoy recepción solo visualiza y filtra; el avance vive en el panel departamental. ¿Debe recepción poder iniciar/avanzar estados o solo el departamento responsable?
@@ -195,3 +284,9 @@ Estas decisiones se tomaron para poder entregar un prototipo coherente, pero con
 4. **Alcance de los avisos generales**: ¿los avisos generales del hotel se gestionan por propiedad o por organización (cadena)? Hoy son notificaciones de propiedad visibles para todo el staff.
 5. **Política de transiciones**: ¿se mantiene el flujo lineal `pending → preparing → on_the_way → completed` sin retrocesos, o se permiten saltos/retrocesos con rol supervisor y auditoría?
 6. **Room service y estados**: la etiqueta final varía por departamento (“Entregue” / “Resolvido” / “Entregado”). ¿Se mantienen estas etiquetas contextuales o se prefiere un estado final único?
+7. **Membresías y platform owner**: ¿se confirma `memberships(user_id, organization_id, property_id nullable, role, department_id nullable, is_active)` y una tabla `platform_owners`/`platform_members` fuera de los tenants para el propietario de la plataforma? ¿Qué operaciones puede hacer?
+8. **Clave de departamento**: ¿se mantiene `governance` en SQL y se mapea `housekeeping` del mock en la futura capa de repositorios, o se alinea el mock al conectar? ¿Qué otros departamentos base habrá?
+9. **Contenido multiidioma**: la UI usa `LocalizedText` y la base guarda `text` por fila. ¿Tabla de traducciones por entidad+locale, columnas por idioma o JSONB validado?
+10. **Configuración pendiente**: ¿qué alcance tendrá `catalog.allow_property_overrides`? ¿Se necesita `currency` u otros ajustes como definiciones o columnas? ¿Se normaliza `room_type` en catálogo?
+11. **Datos de referencia y purga**: ¿los departamentos base y `setting_definitions` se promueven con migración de datos versionada (recomendado)? ¿Se requiere procedimiento administrativo auditado para purgar una organización suspendida?
+12. **Conexión del prototipo**: ¿cuándo y con qué alcance se sustituyen los mocks por Supabase (Ficha 03/04) y cómo se migran los tipos mock a los contratos SQL?

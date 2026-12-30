@@ -1,6 +1,31 @@
 # Estructura del proyecto
 
-Árbol comentado del repositorio en la Ficha 01 y convenciones para extenderlo.
+Árbol comentado del repositorio en las Fichas 01 y 02 y convenciones para extenderlo. La app Next.js de la Ficha 01 no se modificó en la Ficha 02; la capa de datos vive en `supabase/`.
+
+## Base de datos (`supabase/`)
+
+```text
+supabase/
+├─ config.jsonc               Configuración local de Supabase CLI (project_id hotel_request; sin proyecto remoto)
+├─ .gitignore                 Ignora .branches, .temp y archivos .env locales
+├─ seed.sql                   Seed solo de desarrollo: Hotel Requests Demo / Hotel Curitiba Demo (idempotente)
+├─ migrations/
+│  ├─ 20261229100000_app_schema_and_helpers.sql
+│  ├─ 20261229100100_organizations_and_properties.sql
+│  ├─ 20261229100200_settings_inheritance.sql
+│  ├─ 20261229100300_departments_and_property_departments.sql
+│  ├─ 20261229100400_floors_and_rooms.sql
+│  ├─ 20261229100500_catalogs_and_articles.sql
+│  └─ 20261229100600_rls_and_grants.sql
+└─ tests/database/
+   ├─ 01_schema_and_constraints.sql      (51 aserciones)
+   ├─ 02_settings_inheritance.sql        (39)
+   ├─ 03_catalogs_and_articles.sql       (60)
+   ├─ 04_rls_and_privileges.sql          (23)
+   └─ 05_seed_verification.sql           (18)
+```
+
+`supabase/.temp/` y `supabase/.branches/` las genera la CLI y están ignoradas por git. No hay proyecto remoto enlazado ni claves en `supabase/`.
 
 ## Raíz
 
@@ -20,6 +45,7 @@ hotel_request/
 │  ├─ favicon.ico             Favicon 48×48
 │  ├─ icons/                  Iconos PWA 192, 512, maskable y apple-touch
 │  └─ images/                 Ilustración SVG de la landing (arcos de Aurora)
+├─ supabase/                  Capa de datos local de la Ficha 02 (ver arriba)
 ├─ docs/                      Documentación (ver abajo)
 └─ src/                       Código fuente
 ```
@@ -131,18 +157,22 @@ src/
 ```text
 docs/
 ├─ architecture/
-│  ├─ OVERVIEW.md             Capas, flujo de datos, contratos, renderizado, i18n, camino a Supabase
-│  ├─ MULTI_TENANCY.md        Modelo multi-tenant, esquema propuesto, RLS, roles, migración
+│  ├─ OVERVIEW.md             Capas, flujo de datos, contratos, renderizado, i18n, capa de datos y camino a Supabase
+│  ├─ MULTI_TENANCY.md        Modelo multi-tenant implementado, comparación mock↔BD, diseño RLS/roles Ficha 03
 │  ├─ PROJECT_STRUCTURE.md    Este documento
-│  └─ DECISIONS.md            ADRs 001–014 y preguntas abiertas
+│  └─ DECISIONS.md            ADRs 001–021 y preguntas abiertas
+├─ database/
+│  ├─ SCHEMA.md               ERD, tablas, columnas, constraints, índices, triggers, vistas y funciones
+│  ├─ RELATIONSHIPS.md        Cardinalidades, FKs compuestas, herencia/precedencia, borrado e invariantes
+│  └─ MIGRATIONS.md           Entorno local, comandos, seed, pgTAP, incidencia Docker y checklist de migración
 ├─ security/
-│  └─ SECURITY_PRINCIPLES.md  Principios, alcance real de la demo y checklist futura
+│  └─ SECURITY_PRINCIPLES.md  Alcance demo, controles Ficha 02 y checklist para Fichas 03+
 ├─ notifications/
 │  └─ NOTIFICATIONS.md        Modelo local, ámbitos, límites y plan de Web Push
 ├─ design/
 │  └─ DESIGN_SYSTEM.md        Tokens, tipografía, componentes, movimiento, accesibilidad
 ├─ screenshots/               21 capturas PNG + README.md con galería
-└─ VALIDATION.md              Comandos, resultados, matriz E2E y revisión de secretos
+└─ VALIDATION.md              Validación de Fichas 01 y 02: comandos, resultados, matriz E2E y secretos
 ```
 
 ## Convenciones
@@ -176,6 +206,15 @@ docs/
 - Las reglas de negocio nuevas (p. ej. cancelación) van en `DemoStore` y en validaciones/dominio, no en componentes.
 - No añadir dependencias externas, backend ni secretos en esta ficha sin revisar alcance.
 
+### Base de datos (Ficha 02)
+
+- Las tablas, constraints, índices, triggers y políticas RLS se definen **solo** en `supabase/migrations/`; no se modifican tablas a mano ni se editan migraciones ya aplicadas en un entorno compartido.
+- Toda tabla multi-tenant nueva debe llevar `organization_id` y FK compuesta con la propiedad/entidad padre (`ON DELETE RESTRICT` por defecto), trigger de `updated_at` y trigger de inmutabilidad de columnas de alcance.
+- Las funciones de negocio nuevas van en `public` con `SECURITY INVOKER` y `search_path = ''`; helpers/triggers en `app` (no expuesto). No se concede `EXECUTE`/DML a `anon`/`authenticated` sin política RLS y prueba correspondiente.
+- Los tests SQL van en `supabase/tests/database/` en transacciones con `rollback` y `plan(N)`; ver [MIGRATIONS.md](../database/MIGRATIONS.md).
+- `supabase/seed.sql` es solo para desarrollo local; no se usa para datos de referencia de producción.
+- El prototipo no importa nada de `supabase/` ni consulta la base; los cambios de la Ficha 02 no deben alterar las pantallas ni los mocks de la Ficha 01.
+
 ### Scripts
 
 | Comando | Uso |
@@ -185,5 +224,8 @@ docs/
 | `pnpm start` | Sirve el build (acepta `--port`) |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm lint` | ESLint (flat config) |
+| `supabase db reset` | Recrea la base local, aplica migraciones y ejecuta el seed (requiere `supabase start` solo con la base) |
+| `supabase test db` | Ejecuta los tests pgTAP (ver incidencia de montaje en macOS en [MIGRATIONS.md](../database/MIGRATIONS.md)) |
+| `supabase db lint` | Verifica errores de esquema/PL/pgSQL en local |
 
-No hay script de tests dentro del repositorio en esta ficha; ver [VALIDATION.md](../VALIDATION.md).
+No hay scripts de base de datos en `package.json`; se ejecutan con la CLI de Supabase (ver [MIGRATIONS.md](../database/MIGRATIONS.md)). El prototipo no tiene suite E2E versionada; la validación E2E de la Ficha 01 se ejecutó con un harness temporal (ver [VALIDATION.md](../VALIDATION.md)).

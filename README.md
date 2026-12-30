@@ -1,8 +1,9 @@
-# Hotel Requests · Ficha 01
+# Hotel Requests · Fichas 01 y 02
 
-**Fundación técnica y prototipo visual** de un SaaS multi-tenant para solicitudes de huéspedes en hoteles.
+**Fundación técnica, prototipo visual y primera capa de datos multi-tenant** de un SaaS para solicitudes de huéspedes en hoteles.
 
-Esta ficha entrega una base arquitectónica sólida y tres experiencias navegables (huésped, departamento, recepción) con **datos mock locales**. No hay backend real, autenticación real, migraciones, RLS ni envío de notificaciones: todo lo que se ve funciona en el navegador y está diseñado para sustituirse por Supabase en una ficha futura sin reescribir las pantallas.
+- **Ficha 01**: base arquitectónica y tres experiencias navegables (huésped, departamento, recepción) con **datos mock locales** y persistencia del navegador. La app **no** está conectada a ningún backend, no tiene autenticación real ni envío de notificaciones, y sigue funcionando sin Supabase.
+- **Ficha 02**: primer modelo de datos relacional completo en **PostgreSQL/Supabase local** (`supabase/migrations/`): 12 tablas multi-tenant con constraints, FKs compuestas, triggers, índices, vistas, funciones de resolución, RLS restrictiva (0 políticas), seed de desarrollo idempotente y 191 pruebas pgTAP. **No hay proyecto remoto ni producción tocada, y el prototipo aún no consume esta base.**
 
 ![Landing pública de Hotel Requests](docs/screenshots/01-landing-desktop.png)
 
@@ -16,6 +17,7 @@ Esta ficha entrega una base arquitectónica sólida y tres experiencias navegabl
 - [Datos mock y persistencia local](#datos-mock-y-persistencia-local)
 - [Internacionalización](#internacionalización)
 - [PWA](#pwa)
+- [Base de datos local (Ficha 02)](#base-de-datos-local-ficha-02)
 - [Estructura del proyecto](#estructura-del-proyecto)
 - [Documentación](#documentación)
 - [Capturas](#capturas)
@@ -33,7 +35,8 @@ Esta ficha entrega una base arquitectónica sólida y tres experiencias navegabl
 - **Modelo de dominio tipado** (TypeScript estricto) con repositorios que abstraen los mocks de la UI, validación con Zod y mutaciones en sesión.
 - **Datos demo restablecibles** desde la barra superior, con persistencia local solo como comodidad de demo.
 - **PWA básica**: manifest, iconos y metadatos (sin service worker ni Web Push).
-- **Documentación** de arquitectura, multi-tenancy, estructura, decisiones y principios de seguridad.
+- **Capa de datos local (Ficha 02)**: migraciones SQL en `supabase/migrations/` para organizaciones, propiedades, pisos, habitaciones, departamentos, configuración heredable y catálogos base; triggers, constraints e índices; RLS restrictiva sin acceso de usuarios todavía; seed de desarrollo idempotente; pruebas pgTAP (191 aserciones).
+- **Documentación** de arquitectura, multi-tenancy, modelo de datos/ERD, relaciones, migraciones, estructura, decisiones y principios de seguridad.
 
 ## Stack y versiones
 
@@ -53,6 +56,9 @@ Versiones instaladas (ver `pnpm-lock.yaml` para el árbol completo):
 | Lint | ESLint + `eslint-config-next` | 10.17.0 / 16.5.3 |
 | Gestor | pnpm | 8.15.1 |
 | Entorno probado | Node.js | v24.22.2 (`engines: >=20.9.0`) |
+| Base de datos local (Ficha 02) | PostgreSQL (contenedor Supabase) | 17.12 |
+| Herramienta local (Ficha 02) | Supabase CLI / Docker | 3.5.0 / 28.0.1 |
+| Pruebas SQL (Ficha 02) | pgTAP vía `supabase test db` (pg_prove) | extensión de Supabase / 3.36 |
 
 > **Nota sobre peers**: `eslint-config-next@16.5.3` arrastra plugins que declaran peer `eslint <= 9`, mientras el proyecto usa ESLint 10 (valor por defecto de `create-next-app`). `pnpm install` muestra advertencias informativas; `pnpm lint` funciona sin errores. Ver [DECISIONS.md](docs/architecture/DECISIONS.md#adr-014-versionado-e-instalación).
 
@@ -74,7 +80,22 @@ pnpm build            # build de producción
 pnpm start            # sirve el build (por defecto puerto 3000)
 ```
 
-No se requiere ninguna variable de entorno en esta ficha. `.env.example` lo documenta; no hay claves, tokens ni credenciales en el repositorio.
+No se requiere ninguna variable de entorno: ni para la app ni para la base local. `.env.example` lo documenta; no hay claves, tokens ni credenciales en el repositorio.
+
+### Base de datos local (opcional, Ficha 02)
+
+La app **no** se conecta a la base; estos comandos solo aplican el esquema y ejecutan sus pruebas en local (requieren Supabase CLI 3.5.0 y Docker). No hay proyecto remoto ni `supabase link`.
+
+```bash
+# Arranca solo PostgreSQL local (sin Auth/Studio/API); 127.0.0.1:54322
+supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+supabase db reset              # recrea la base, aplica las 7 migraciones y ejecuta supabase/seed.sql
+supabase db lint               # "No schema errors found"
+supabase test db               # 5 archivos pgTAP, 191 aserciones (ver incidencia de Docker Desktop en macOS)
+```
+
+El seed local crea *Hotel Requests Demo* / *Hotel Curitiba Demo* (pisos 1–3, habitaciones 101–303, departamentos `governance`, `maintenance`, `room_service`) y es solo de desarrollo. Guía completa, incidencia de montaje de Docker Desktop en macOS y workaround: [docs/database/MIGRATIONS.md](docs/database/MIGRATIONS.md).
 
 ## Rutas
 
@@ -129,6 +150,31 @@ Detalles en [DECISIONS.md (ADR-005)](docs/architecture/DECISIONS.md#adr-005-i18n
 - Iconos en `public/icons/` y `public/favicon.ico`; metadatos `appleWebApp` y `themeColor` en `src/app/layout.tsx`.
 - **No** hay service worker, caché offline ni Web Push (VAPID) en esta ficha. Ver [DECISIONS.md (ADR-008)](docs/architecture/DECISIONS.md#adr-008-pwa-instalable-sin-service-worker-ni-web-push) y [docs/notifications/NOTIFICATIONS.md](docs/notifications/NOTIFICATIONS.md).
 
+## Base de datos local (Ficha 02)
+
+Modelo relacional multi-tenant en PostgreSQL 17 (Supabase local), **sin conexión con la app todavía**. Vive en `supabase/` y se documenta en `docs/database/`:
+
+| Pieza | Contenido |
+| --- | --- |
+| `organizations` → `properties` | Tenant raíz y hoteles; `slug` de propiedad único por organización; timezone/locales heredables (`NULL` = heredar) |
+| `floors` / `rooms` | Pisos con numeración libre por hotel; habitaciones con `room_number` único por propiedad, piso opcional de la misma propiedad (`floor_id`), estado `active`/`inactive` y `metadata` acotada. Sin `stays` todavía |
+| `departments` / `property_departments` | Catálogo global con claves estables e inmutables (`governance`, `maintenance`, `room_service`, extensible) y habilitación/nombre/orden independientes por propiedad |
+| `setting_definitions` / `organization_settings` / `property_settings` | Configuración con precedencia **propiedad > organización > default del sistema**; los valores de organización no se copian a las propiedades |
+| `catalogs` / `articles` / `catalog_articles` | Estructura base (funcionalidad completa en Ficha 05): artículos compartidos por organización o propios de una propiedad, catálogo plantilla/local y overrides locales por ítem; el artículo compartido no se duplica ni se modifica desde una propiedad |
+| Vistas y funciones | `property_effective_config`, `property_effective_settings`, `property_departments_effective`; `resolve_property_by_slugs()`, `get_effective_setting()`, `resolve_property_catalog()` |
+| Seguridad | RLS habilitada en las 12 tablas con **0 políticas**; sin privilegios para `anon`/`authenticated`/`PUBLIC`; solo `service_role` (servidor) tiene acceso; vistas `security_invoker` y funciones `SECURITY INVOKER` con `search_path = ''` |
+| Seed local | `supabase/seed.sql`: **Hotel Requests Demo** (slug `hotel-requests-demo`) / **Hotel Curitiba Demo** (slug `curitiba`, `CWB01`), 3 pisos, 9 habitaciones (`101`–`303`), 3 departamentos y 3 `property_departments`, 2 definiciones de settings. Idempotente; **no usar en producción** |
+| Pruebas | `supabase/tests/database/`: 5 archivos pgTAP, **191 aserciones** (esquema/constraints/borrado, herencia, catálogos, RLS/privilegios, seed) |
+
+Documentos clave:
+
+- [docs/database/SCHEMA.md](docs/database/SCHEMA.md) — ERD Mermaid, tablas, columnas, constraints, índices, límites JSONB, triggers, vistas, funciones y reglas de borrado.
+- [docs/database/RELATIONSHIPS.md](docs/database/RELATIONSHIPS.md) — jerarquía, FKs compuestas, cardinalidades, URL por slugs, herencia/precedencia, matriz de borrado e invariantes.
+- [docs/database/MIGRATIONS.md](docs/database/MIGRATIONS.md) — archivos de migración, comandos locales, seed idempotente, tests pgTAP, incidencia de Docker Desktop en macOS y checklist para nuevas migraciones.
+- [docs/architecture/MULTI_TENANCY.md](docs/architecture/MULTI_TENANCY.md) — modelo implementado, comparación mock↔base de datos y diseño de RLS/roles para la Ficha 03.
+
+> **Prototipo vs base**: la UI mantiene *Aurora Boutique Hotel* y la clave mock `housekeeping`; la base usa *Hotel Curitiba Demo* y `governance`. Son dos conjuntos independientes que conviven sin conexión en esta ficha. El mapeo completo está en [MULTI_TENANCY.md](docs/architecture/MULTI_TENANCY.md#relación-con-el-prototipo-mock-vs-base-de-datos).
+
 ## Estructura del proyecto
 
 ```text
@@ -150,6 +196,12 @@ src/
 ├─ hooks/               Hooks transversales (reloj reactivo)
 ├─ styles/              Tokens de diseño y keyframes
 └─ types/               Tipos compartidos (LocalizedText)
+
+supabase/               Capa de datos local de la Ficha 02 (no conectada a src/)
+├─ config.jsonc         Configuración local de Supabase CLI (sin proyecto remoto)
+├─ seed.sql             Seed de desarrollo idempotente (Hotel Requests Demo / Hotel Curitiba Demo)
+├─ migrations/          7 migraciones SQL versionadas
+└─ tests/database/      5 archivos pgTAP (191 aserciones)
 ```
 
 Árbol comentado completo en [PROJECT_STRUCTURE.md](docs/architecture/PROJECT_STRUCTURE.md).
@@ -158,11 +210,14 @@ src/
 
 | Documento | Contenido |
 | --- | --- |
-| [docs/architecture/OVERVIEW.md](docs/architecture/OVERVIEW.md) | Visión de arquitectura, capas, flujo de datos, estado, renderizado e integración futura. |
-| [docs/architecture/MULTI_TENANCY.md](docs/architecture/MULTI_TENANCY.md) | Modelo multi-tenant, herencia de catálogos, esquema propuesto en Supabase y RLS. |
+| [docs/architecture/OVERVIEW.md](docs/architecture/OVERVIEW.md) | Visión de arquitectura, capas, flujo de datos, estado, renderizado, capa de datos e integración futura. |
+| [docs/architecture/MULTI_TENANCY.md](docs/architecture/MULTI_TENANCY.md) | Modelo multi-tenant implementado, comparación mock↔base de datos, herencia de catálogos y diseño de RLS/roles para la Ficha 03. |
+| [docs/database/SCHEMA.md](docs/database/SCHEMA.md) | ERD, tablas, columnas, constraints, índices, triggers, vistas, funciones y límites JSONB. |
+| [docs/database/RELATIONSHIPS.md](docs/database/RELATIONSHIPS.md) | Relaciones, FKs compuestas, cardinalidades, herencia/precedencia, borrado e invariantes. |
+| [docs/database/MIGRATIONS.md](docs/database/MIGRATIONS.md) | Entorno local, migraciones, seed, pgTAP, incidencia de Docker Desktop y checklist para nuevas migraciones. |
 | [docs/architecture/PROJECT_STRUCTURE.md](docs/architecture/PROJECT_STRUCTURE.md) | Árbol de carpetas y convenciones para extender el código. |
-| [docs/architecture/DECISIONS.md](docs/architecture/DECISIONS.md) | Registro de decisiones (ADRs) y preguntas abiertas. |
-| [docs/security/SECURITY_PRINCIPLES.md](docs/security/SECURITY_PRINCIPLES.md) | Principios y checklist de seguridad para la demo y la futura integración. |
+| [docs/architecture/DECISIONS.md](docs/architecture/DECISIONS.md) | Registro de decisiones (ADRs 001–021) y preguntas abiertas. |
+| [docs/security/SECURITY_PRINCIPLES.md](docs/security/SECURITY_PRINCIPLES.md) | Principios, controles de la demo y de la capa de datos local, y checklist para la integración real. |
 | [docs/notifications/NOTIFICATIONS.md](docs/notifications/NOTIFICATIONS.md) | Modelo de notificaciones local y plan futuro de Web Push. |
 | [docs/design/DESIGN_SYSTEM.md](docs/design/DESIGN_SYSTEM.md) | Dirección visual, tokens, tipografía, componentes y movimiento. |
 | [docs/VALIDATION.md](docs/VALIDATION.md) | Comandos ejecutados, resultados, matriz de escenarios y revisión de secretos. |
@@ -182,26 +237,40 @@ Galería completa (21 capturas, escritorio y móvil, 3 idiomas) en [docs/screens
 
 Resumen de la validación ejecutada el 2026-12-29 sobre la rama `dev` (detalle en [docs/VALIDATION.md](docs/VALIDATION.md)):
 
-- `pnpm install` con lockfile: correcto (solo advertencias de peers de ESLint, ver arriba).
+**Ficha 01 — app y prototipo**
+
+- `pnpm install --frozen-lockfile`: correcto (solo advertencias de peers de ESLint, ver arriba).
 - `pnpm typecheck`: sin errores.
 - `pnpm lint`: sin errores ni advertencias.
-- `pnpm build`: build de producción correcto (Next 16.5.3; rutas `/`, `/demo/guest`, `/demo/department`, `/demo/reception` y `/manifest.webmanifest`).
-- Pruebas E2E con Playwright (Chromium, harness temporal fuera del repo) sobre el build de producción: 13 escenarios en verde — navegación entre las 3 experiencias, creación de solicitud desde huésped, aparición en departamento y recepción, avance de estados, notificaciones (creación, lectura, marcar todas), filtros de recepción, cambio de idioma y persistencia, recarga con persistencia local, reset de datos, respuestas HTTP 200 y cero errores de consola.
-- Revisión de secretos/entorno: sin `.env`, sin credenciales, sin `service_role`, sin llamadas a servicios externos en runtime.
+- `pnpm build`: build de producción correcto (Next 16.5.3; rutas `/`, `/demo/guest`, `/demo/department`, `/demo/reception` y `/manifest.webmanifest`); comprobación HTTP posterior: 200 en las rutas de la app y el manifest, 404 en ruta inexistente.
+- Pruebas E2E con Playwright (Chromium, harness temporal fuera del repo) ejecutadas en la Ficha 01 sobre el build de producción: 13 escenarios en verde, cero errores de consola.
+- Revisión de secretos/entorno: sin `.env`, sin credenciales, sin `service_role` en la app, sin llamadas a servicios externos en runtime.
+
+**Ficha 02 — base de datos local**
+
+- `supabase db reset`: aplica las 7 migraciones y `supabase/seed.sql` sin errores.
+- `supabase db lint`: `No schema errors found`.
+- `supabase test db` (con workaround de montaje de Docker Desktop en macOS): **5 archivos, 191 aserciones pgTAP, Result: PASS**.
+- Seed idempotente: ejecutado dos veces mantiene los conteos (organizations=1, properties=1, floors=3, rooms=9, departments=3, property_departments=3, setting_definitions=2).
+- Revisión de privilegios/RLS: 12 tablas con RLS y 0 políticas; 0 privilegios de tabla/función para `anon`/`authenticated`/`PUBLIC` en `public`; solo `service_role` con acceso; privilegios por defecto de `postgres` en `public` revocados para `anon`/`authenticated`.
+- La app no se modificó en la Ficha 02 y `pnpm typecheck`/`lint`/`build` siguen pasando.
 
 ## Fuera de alcance y pendientes
 
-**Fuera de alcance de la Ficha 01** (por diseño): backend real, Supabase, migraciones, RLS, autenticación real, check-in/check-out, NFC, códigos de acceso, Web Push/VAPID, Realtime, proveedores externos, notificaciones reales, secretos o credenciales, y cualquier funcionalidad de fichas posteriores.
+**Fuera de alcance de las Fichas 01 y 02** (por diseño): backend real conectado a la app, proyecto Supabase remoto o producción, autenticación real, membresías/roles, políticas RLS de acceso, `stays`, check-in/check-out, NFC, códigos de acceso, solicitudes/notificaciones en base de datos, Web Push/VAPID, Realtime, proveedores externos, notificaciones reales, secretos o credenciales, y cualquier funcionalidad de fichas posteriores (la Ficha 03 no se ha iniciado).
 
-**Limitaciones conocidas del prototipo**:
+**Limitaciones conocidas**
 
-- Una sola organización/propiedad/hotel demo hardcodeada; no hay UI de configuración de propiedades, departamentos o catálogos.
-- Los catálogos y datos de referencia son estáticos; solo solicitudes y notificaciones mutan en sesión.
-- La persistencia es exclusivamente del navegador y no se sincroniza entre pestañas (salvo el idioma) ni dispositivos.
+- La app no está conectada a PostgreSQL; sigue usando mocks y `localStorage`. El esquema SQL y el seed local no alimentan la UI.
+- Una sola organización/propiedad/hotel demo hardcodeada en el prototipo; no hay UI de configuración de propiedades, departamentos o catálogos.
+- Los catálogos y datos de referencia mock son estáticos; solo solicitudes y notificaciones mutan en sesión.
+- La persistencia de la app es exclusivamente del navegador y no se sincroniza entre pestañas (salvo el idioma) ni dispositivos.
 - El personal de recepción no puede cambiar estados desde su panel (solo visualiza y filtra); el cambio de estado vive en el panel departamental.
 - El acceso a los paneles no está restringido por rol ni autenticación.
 - Metadatos de página (`<title>`) en pt-BR; el contenido visible sí se traduce.
-- Sin suite de tests automatizados dentro del repositorio; la validación E2E de esta ficha se ejecutó con un harness temporal.
+- Sin suite E2E versionada; la validación E2E de la Ficha 01 se ejecutó con un harness temporal. Los tests pgTAP de la Ficha 02 sí están versionados en `supabase/tests/database/`.
+- La RLS de la Ficha 02 no permite acceso a usuarios finales (0 políticas por diseño); las políticas y roles llegan en la Ficha 03.
+- En macOS con Docker Desktop bajo `~/Documents`, `supabase test db` puede requerir el workaround documentado en [MIGRATIONS.md](docs/database/MIGRATIONS.md) por una restricción de montaje de carpetas de Docker.
 
 **Preguntas abiertas para revisión** (detalle en [DECISIONS.md](docs/architecture/DECISIONS.md#preguntas-abiertas-para-revisión)):
 
@@ -210,7 +279,12 @@ Resumen de la validación ejecutada el 2026-12-29 sobre la rama `dev` (detalle e
 3. ¿La sesión de huésped futura será por enlace/QR por habitación, código corto de estadía o login ligero?
 4. ¿Los avisos generales del hotel se gestionarán por propiedad o por organización?
 5. ¿Se mantiene la transición lineal de estados o se permiten saltos/retrocesos con rol supervisor?
+6. ¿Se confirman `memberships` y una tabla de `platform_owners` fuera de los tenants para la Ficha 03?
+7. ¿Se mantiene `governance` en SQL y se mapea `housekeeping` del mock, o se alinea el mock al conectar?
+8. ¿Qué estrategia de contenido multiidioma se usará en base de datos (`LocalizedText` mock ↔ `text` por fila)?
+9. ¿Cómo se promueven los datos de referencia (`departments` base, `setting_definitions`) a producción y se purga una organización suspendida?
+10. ¿Cuándo y con qué alcance se sustituyen los mocks por Supabase?
 
 ---
 
-Ficha 01 · Fundación, arquitectura y prototipo visual. Datos mock, sin backend real.
+Fichas 01 y 02 · Fundación, arquitectura, prototipo visual (mock) y capa de datos PostgreSQL/Supabase local. Sin backend conectado ni proyecto remoto.

@@ -1,6 +1,11 @@
-# Validación — Ficha 01
+# Validación — Fichas 01 y 02
 
-Registro de la validación ejecutada el **29 de diciembre de 2026** sobre la rama `dev` (partiendo de `main` en `479b589`), con datos mock y sin backend.
+Registro de la validación ejecutada el **29 de diciembre de 2026** sobre la rama `dev` (partiendo de `main` en `479b589`):
+
+- **Ficha 01** (secciones siguientes): app y prototipo con datos mock y sin backend conectado.
+- **Ficha 02**: capa de datos PostgreSQL/Supabase local, seed y pruebas pgTAP ([ir a la sección](#ficha-02--capa-de-datos-postgresqlsupabase-local)).
+
+La Ficha 02 no modificó el código de la app; al final de su sección se registra la revalidación de `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build` y la comprobación HTTP de rutas.
 
 ## Entorno
 
@@ -155,3 +160,120 @@ pnpm start --port 3200
 ```
 
 Recorrido manual mínimo: landing → `/demo/guest` (crear solicitud urgente) → `/demo/department` (avanzar 3 estados) → campana de notificaciones (leer / marcar todas) → `/demo/reception` (KPIs y filtros) → cambiar idioma ES/EN y recargar → recargar para comprobar persistencia → botón de reset y confirmar.
+
+---
+
+## Ficha 02 — Capa de datos PostgreSQL/Supabase local
+
+Validación ejecutada el **29 de diciembre de 2026** sobre la rama `dev` (sin proyecto remoto ni cambios en producción).
+
+### Entorno Ficha 02
+
+| Elemento | Valor |
+| --- | --- |
+| Supabase CLI | 3.5.0 (aviso de versión 3.8.0 disponible ignorado) |
+| Docker | 28.0.1 |
+| Contenedor PostgreSQL | `supabase_db_hotel_request` en `127.0.0.1:54322` |
+| PostgreSQL | 17.12 (`public.ecr.aws/supabase/postgres:17.12.0.006`) |
+| pg_prove | `public.ecr.aws/supabase/pg_prove:3.36` |
+| Stack local | Solo base de datos: `supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor` |
+| `psql` | Sin binario en el host; usado vía `docker exec -i supabase_db_hotel_request psql -U postgres -d postgres` |
+| Proyecto remoto | Ninguno; no se ejecutó `supabase link`, `db push` ni `--remote` |
+
+### Comandos y resultados Ficha 02
+
+| # | Comando | Resultado |
+| --- | --- | --- |
+| 1 | `supabase db reset` | Correcto: recrea la base, aplica las 7 migraciones (`20261229100000` a `20261229100600`) y ejecuta `supabase/seed.sql`. |
+| 2 | `supabase db lint` | Correcto: **“No schema errors found”** (esquemas `app`, `extensions`, `public`; sin errores de tipado). |
+| 3 | `supabase test db` (5 archivos en `supabase/tests/database/`) | Correcto con workaround de montaje (ver incidencia): **Files=5, Tests=191, Result: PASS**. |
+| 4 | `supabase/seed.sql` ejecutado dos veces adicionales con `psql` | Correcto: conteos estables antes y después (`organizations=1`, `properties=1`, `floors=3`, `rooms=9`, `departments=3`, `property_departments=3`, `setting_definitions=2`). |
+| 5 | Introspección de RLS/privilegios | 12 tablas con RLS y 0 políticas; 0 grants de tabla/función para `anon`/`authenticated`/`PUBLIC` en `public`; 15 grants SELECT de `service_role` (12 tablas + 3 vistas); 3 vistas con `security_invoker=true`; 3 funciones de negocio `SECURITY INVOKER`; esquema `app` sin acceso para `anon`. |
+| 6 | Introspección de defaults | `pg_default_acl` de `postgres` en `public`: tablas/secuencias solo `postgres` y `service_role`; funciones ya no se conceden a `PUBLIC`/`anon`/`authenticated`. |
+| 7 | Revalidación app: `pnpm install --frozen-lockfile` | Correcto: *Lockfile is up to date, resolution step is skipped. Already up to date*. |
+| 8 | `pnpm typecheck` | Correcto, sin errores. |
+| 9 | `pnpm lint` | Correcto, sin errores ni advertencias. |
+| 10 | `pnpm build` | Correcto (`Compiled successfully`, TypeScript OK, 7 páginas estáticas). |
+| 11 | `pnpm start --port 3217` + `curl` | `/`, `/demo/guest`, `/demo/department`, `/demo/reception`, `/manifest.webmanifest` → 200; `/rota-inexistente` → 404. |
+
+### Pruebas pgTAP
+
+Ejecución (resumen):
+
+```text
+01_schema_and_constraints.sql .. ok   (51 aserciones)
+02_settings_inheritance.sql .... ok   (39 aserciones)
+03_catalogs_and_articles.sql ... ok   (60 aserciones)
+04_rls_and_privileges.sql ...... ok   (23 aserciones)
+05_seed_verification.sql ....... ok   (18 aserciones)
+All tests successful.
+Files=5, Tests=191, Result: PASS
+```
+
+Cobertura por archivo:
+
+| Archivo | Qué valida |
+| --- | --- |
+| `01_schema_and_constraints.sql` | Creación de organizaciones/propiedades, slug único, formato y timezone; resolución por `(org_slug, property_slug)`; pisos y habitaciones (aislamiento por propiedad, unicidad de número por propiedad, piso de otra propiedad rechazado, `floor_id` opcional); `updated_at`; `DELETE` restringido de organización/propiedad/piso/departamento; departamentos (`key` única/inmutable, `is_system` no borrable); `property_departments` (unicidad, habilitación independiente, herencia de nombre, inmutabilidad de tenant); suspensión/desactivación lógica. |
+| `02_settings_inheritance.sql` | Precedencia `system_default` → `organization` → `property` y origen en la vista; no copia a propiedades; aislamiento entre propiedades y organizaciones; validación de tipos; clave desconocida; coherencia de organización en `property_settings`; inmutabilidad de `value_type`; cambio de default; herencia de timezone/locales; rechazo de cambio de locales de organización que deje una propiedad heredada inconsistente. |
+| `03_catalogs_and_articles.sql` | Catálogos de organización/propiedad y unicidad por departamento; artículos compartidos vs propios; colisión de `key` entre ámbitos; formato/disponibilidad; membresía y overrides solo en catálogo local; rechazo de artículos de otra organización/departamento/propiedad; resolución del catálogo efectivo (herencia, overrides, ocultar, inactivos, otra organización); cascada solo de `catalog_articles`. |
+| `04_rls_and_privileges.sql` | RLS en las 12 tablas y 0 políticas; 0 privilegios a `anon`/`authenticated`/`PUBLIC`; acceso `service_role`; permisos de `app`; funciones de negocio solo `service_role`; vistas `security_invoker`; funciones `SECURITY INVOKER`; bloqueo efectivo de SELECT/INSERT/UPDATE con `set local role authenticated` y un `GRANT` temporal dentro de la transacción. |
+| `05_seed_verification.sql` | Organización y propiedad demo, configuración esperada, resolución por slugs, pisos 1–3, 9 habitaciones y asignación de piso, 3 departamentos base `is_system`, 3 `property_departments` habilitados, definiciones de settings, configuración efectiva (timezone propia + locale heredado), ausencia de catálogos/artículos en el seed. |
+
+### Incidencia de entorno: `supabase test db` y Docker Desktop en macOS
+
+Al ejecutar `supabase test db` directamente desde el repositorio, Docker Desktop falló al montar el directorio bajo `~/Documents`:
+
+```text
+docker: Error response from daemon: error while creating mount source path
+'/host_mnt/Users/<usuario>/Documents/Projects/hotel_request/supabase/tests/database':
+mkdir /host_mnt/Users/<usuario>/Documents: operation not permitted
+```
+
+No es un fallo de los tests ni del esquema: es una restricción de montaje de Docker Desktop sobre `Documents`. **Workaround aplicado** (sin modificar el repositorio): copiar `supabase/config.jsonc` y `supabase/tests/database/*.sql` a un workdir temporal permitido (`/private/var/folders/.../T/opencode/supa-test-workdir`) y ejecutar `supabase test db` desde allí contra el mismo stack local `127.0.0.1:54322`. El procedimiento completo está en [MIGRATIONS.md](database/MIGRATIONS.md#incidencia-conocida-en-macos-docker-desktop-mount-de-documents). Limitación: hay que recopiar los tests si se editan; la fuente de verdad sigue en el repositorio.
+
+### Revisión de secretos y alcance (Ficha 02)
+
+| Comprobación | Resultado |
+| --- | --- |
+| Archivos `.env` / `.env.local` / `*.pem` en el repo | Ninguno. `.env.example` solo contiene comentarios; `.gitignore` y `supabase/.gitignore` excluyen archivos de entorno locales. |
+| Claves `anon`/`service_role`/JWT, tokens o URLs de proyecto remoto | Ninguno. `service_role` aparece solo como nombre de rol de PostgreSQL en migraciones, tests y documentación; no hay credencial alguna. |
+| `supabase/config.jsonc` | Configuración local (`project_id: hotel_request`, puertos locales); sin secretos ni `project-ref` remoto. |
+| `supabase/.temp/` y `.branches/` | Generados por la CLI y excluidos por `supabase/.gitignore`; no se versionan. |
+| Conexión a remoto | No se ejecutó `supabase link`, `db push`, `--remote` ni ninguna operación contra un proyecto Supabase real. |
+| Dependencias/UI | `package.json` y `src/` sin cambios por la Ficha 02; sin nuevas dependencias de backend. |
+| Seed | Solo local, datos ficticios; advertido explícitamente como no apto para producción. |
+
+### Limitaciones de la validación Ficha 02
+
+- No hay autenticación ni políticas RLS activas (0 políticas por diseño); no se probó acceso con usuarios reales ni claims de Auth. Las pruebas de RLS usan un `GRANT` temporal y `set local role authenticated` dentro de la transacción.
+- No hay proyecto Supabase remoto, staging ni producción que validar.
+- La app sigue desconectada de la base; no se probó ninguna consulta real desde el frontend.
+- La prueba de concurrencia del trigger anti-colisión de `articles.key` (`pg_advisory_xact_lock`) no se ejecutó con sesiones paralelas; la lógica se validó de forma secuencial.
+- La validación E2E de la Ficha 01 es la registrada arriba (harness temporal, no versionado); en la Ficha 02 solo se revalidaron build, typecheck, lint y respuestas HTTP de rutas.
+- La restricción de montaje de Docker Desktop obligó al workaround descrito; en un entorno sin esa restricción `supabase test db` debería ejecutarse directamente en el repo.
+
+### Cómo reproducir la Ficha 02
+
+```bash
+supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+supabase db reset
+supabase db lint
+
+# Si Docker Desktop no puede montar el repo (ver incidencia):
+TMPROOT=/private/var/folders/40/jd6bxw3n6bv1mx5v03j3zvnm0000gn/T/opencode
+WORK="$TMPROOT/supa-test-workdir"
+rm -rf "$WORK" && mkdir -p "$WORK/supabase/tests/database"
+cp supabase/config.jsonc "$WORK/supabase/config.jsonc"
+cp supabase/tests/database/*.sql "$WORK/supabase/tests/database/"
+(cd "$WORK" && supabase test db)
+```
+
+Y para la app (sin relación con la base):
+
+```bash
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm lint
+pnpm build
+```
