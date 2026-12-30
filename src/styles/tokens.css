@@ -1,0 +1,164 @@
+/* ==========================================================================
+   Hotel Requests · Design tokens (Ficha 01)
+   Paleta cálida de hotel boutique: porcelana, verde botánico y terracota.
+   Los tokens semánticos se exponen a Tailwind en globals.css (@theme inline).
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Superficies y tinta */
+  --background: #f6f2eb;
+  --foreground: #1e2a26;
+  --card: #fffdf9;
+  --card-foreground: #1e2a26;
+  --popover: #fffdf9;
+  --popover-foreground: #1e2a26;
+
+  /* Marca */
+  --primary: #1f4d3f;
+  --primary-foreground: #fbf8f1;
+  --primary-soft: #e5efe9;
+  --secondary: #ece5d9;
+  --secondary-foreground: #27342f;
+  --muted: #f0ebe2;
+  --muted-foreground: #68716b;
+  --accent: #f4e2d7;
+  --accent-foreground: #8a4429;
+  --terracotta: #c26a4a;
+  --gold: #c19754;
+
+  /* Soporte y estados */
+  --destructive: #b4432f;
+  --destructive-foreground: #fff8f4;
+  --border: #e5ded2;
+  --input: #dcd4c6;
+  --ring: #1f4d3f;
+  --success: #2f7d5b;
+  --success-soft: #e2f1e9;
+  --warning: #b87a22;
+  --warning-soft: #f8edd9;
+  --info: #3f6f9e;
+  --info-soft: #e5eef7;
+
+  /* Departamentos */
+  --dept-housekeeping: #2f7259;
+  --dept-housekeeping-soft: #e4efe8;
+  --dept-housekeeping-ink: #21513f;
+  --dept-maintenance: #b1762c;
+  --dept-maintenance-soft: #f7ead7;
+  --dept-maintenance-ink: #7a4d16;
+  --dept-room-service: #b65f42;
+  --dept-room-service-soft: #f7e4da;
+  --dept-room-service-ink: #7c3c28;
+
+  /* Estados de solicitud */
+  --status-pending: #a97020;
+  --status-pending-soft: #f8edd9;
+  --status-preparing: #3f6f9e;
+  --status-preparing-soft: #e5eef7;
+  --status-on-the-way: #6b5ba8;
+  --status-on-the-way-soft: #ece8f8;
+  --status-completed: #2f7d5b;
+  --status-completed-soft: #e2f1e9;
+
+  /* Prioridades */
+  --priority-low: #6c7871;
+  --priority-low-soft: #edf0ec;
+  --priority-normal: #3e6377;
+  --priority-normal-soft: #e7eff3;
+  --priority-high: #b5652c;
+  --priority-high-soft: #f8e8da;
+  --priority-urgent: #b33f31;
+  --priority-urgent-soft: #f9e3df;
+
+  /* Radios */
+  --radius: 1rem;
+
+  /* Elevación (sombras) */
+  --elevation-soft: 0 1px 2px rgba(30, 42, 38, 0.04),
+    0 10px 30px -18px rgba(30, 42, 38, 0.18);
+  --elevation-card: 0 1px 2px rgba(30, 42, 38, 0.03),
+    0 18px 40px -28px rgba(30, 42, 38, 0.22);
+  --elevation-float: 0 24px 60px -24px rgba(20, 34, 29, 0.35),
+    0 2px 8px rgba(20, 34, 29, 0.06);
+}
+
+/* ── Animaciones discretas ─────────────────────────────────────────────── */
+
+@keyframes hr-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hr-sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes hr-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes hr-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hr-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hr-pulse-ring {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

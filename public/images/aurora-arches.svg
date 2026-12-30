@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 900" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a6351"/>
+      <stop offset="0.52" stop-color="#1f4d3f"/>
+      <stop offset="1" stop-color="#123228"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#f6d9a8"/>
+      <stop offset="0.55" stop-color="#e2ad66"/>
+      <stop offset="1" stop-color="#c98545"/>
+    </radialGradient>
+    <linearGradient id="archFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f1e5" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#f7f1e5" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="archFill2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e2a22" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#0e2a22" stop-opacity="0.15"/>
+    </linearGradient>
+    <radialGradient id="vig" cx="0.5" cy="0.4" r="0.75">
+      <stop offset="0.55" stop-color="#0e2a22" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0e2a22" stop-opacity="0.55"/>
+    </radialGradient>
+    <pattern id="lines" width="72" height="72" patternUnits="userSpaceOnUse">
+      <path d="M0 71.5H72" stroke="#f7f1e5" stroke-opacity="0.05"/>
+      <path d="M71.5 0V72" stroke="#f7f1e5" stroke-opacity="0.04"/>
+    </pattern>
+  </defs>
+
+  <rect width="720" height="900" fill="url(#bg)"/>
+  <rect width="720" height="900" fill="url(#lines)"/>
+
+  <!-- Sol -->
+  <circle cx="500" cy="236" r="118" fill="url(#sun)" opacity="0.95"/>
+  <circle cx="500" cy="236" r="168" stroke="#f3d3a0" stroke-opacity="0.18" stroke-width="1.2"/>
+  <circle cx="500" cy="236" r="220" stroke="#f3d3a0" stroke-opacity="0.1" stroke-width="1.2"/>
+
+  <!-- Arcos principales -->
+  <path d="M96 900V468C96 262 236 118 420 118C604 118 744 262 744 468V900" stroke="#f7f1e5" stroke-opacity="0.28" stroke-width="1.6"/>
+  <path d="M148 900V492C148 318 266 196 420 196C574 196 692 318 692 492V900" fill="url(#archFill)" stroke="#f7f1e5" stroke-opacity="0.22" stroke-width="1.4"/>
+  <path d="M196 900V526C196 378 294 272 420 272C546 272 644 378 644 526V900" fill="url(#archFill2)" stroke="#f7f1e5" stroke-opacity="0.2" stroke-width="1.2"/>
+
+  <!-- Arco interior -->
+  <path d="M276 900V596C276 512 340 446 420 446C500 446 564 512 564 596V900" fill="#0f3026" fill-opacity="0.55" stroke="#e8c48e" stroke-opacity="0.35" stroke-width="1.3"/>
+
+  <!-- Acentos cálidos -->
+  <circle cx="420" cy="446" r="7" fill="#ecc389"/>
+  <path d="M300 900H540" stroke="#c26a4a" stroke-opacity="0.5" stroke-width="1.4"/>
+  <path d="M330 900H510" stroke="#e8c48e" stroke-opacity="0.35" stroke-width="1"/>
+  <path d="M60 690C140 650 190 640 250 640" stroke="#f7f1e5" stroke-opacity="0.14" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M470 640C540 636 610 648 664 686" stroke="#f7f1e5" stroke-opacity="0.14" stroke-width="1.2" stroke-linecap="round"/>
+
+  <!-- Estrellas -->
+  <g fill="#f7f1e5">
+    <circle cx="138" cy="176" r="1.6" opacity="0.6"/>
+    <circle cx="188" cy="132" r="1.1" opacity="0.45"/>
+    <circle cx="620" cy="118" r="1.4" opacity="0.5"/>
+    <circle cx="656" cy="170" r="1.1" opacity="0.4"/>
+    <circle cx="88" cy="318" r="1.2" opacity="0.4"/>
+    <circle cx="644" cy="372" r="1.3" opacity="0.35"/>
+  </g>
+
+  <rect width="720" height="900" fill="url(#vig)"/>
+</svg>
