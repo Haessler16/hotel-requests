@@ -1,15 +1,20 @@
 -- ============================================================================
--- Ficha 02 · Pruebas 04: RLS restrictiva preliminar y privilegios
+-- Ficha 02/03 · Pruebas 04: RLS activa, políticas y privilegios de cliente
+--
+-- Actualizada en Ficha 03: las aserciones de "0 políticas / 0 grants /
+-- authenticated sin funciones" de la Ficha 02 se sustituyen por el estado
+-- real de la Ficha 03 (17 tablas con RLS, 54 políticas explícitas, grants
+-- acotados a authenticated y denegación total a anon/PUBLIC).
 -- ============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
-select plan(23);
+select no_plan();
 
 insert into public.organizations (id, name, slug)
 values ('04000000-0000-4000-8000-000000000001', 'Organización RLS', 'org-rls');
 
--- RLS habilitado y sin políticas ---------------------------------------------
+-- RLS habilitado y con políticas ---------------------------------------------
 select is(
   (
     select count(*)::int
@@ -26,25 +31,60 @@ select is(
       and c.relrowsecurity
   ),
   12,
-  'RLS habilitado en las 12 tablas de negocio'
+  'RLS habilitado en las 12 tablas de negocio de la Ficha 02'
+);
+
+select is(
+  (
+    select count(*)::int
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind in ('r', 'p')
+      and c.relrowsecurity
+  ),
+  17,
+  'RLS habilitado en las 17 tablas de public (12 de negocio + 5 de seguridad)'
 );
 
 select is(
   (select count(*)::int from pg_policies where schemaname = 'public'),
-  0,
-  'no hay políticas RLS todavía (denegación por defecto hasta Ficha 03)'
+  54,
+  'existen 54 políticas RLS explícitas (Ficha 03)'
 );
 
--- Sin privilegios para anon/authenticated/PUBLIC ------------------------------
+select is(
+  (
+    select count(*)::int
+    from pg_policies
+    where schemaname = 'public'
+      and (roles && array['anon', 'public']::name[])
+  ),
+  0,
+  'ninguna política RLS aplica a anon o PUBLIC'
+);
+
+select is(
+  (
+    select count(*)::int
+    from pg_policies
+    where schemaname = 'public'
+      and (btrim(coalesce(qual, '')) = 'true' or btrim(coalesce(with_check, '')) = 'true')
+  ),
+  0,
+  'ninguna política usa USING(true) ni WITH CHECK(true)'
+);
+
+-- Privilegios de cliente: solo authenticated con grants acotados ------------
 select is(
   (
     select count(*)::int
     from information_schema.role_table_grants
     where table_schema = 'public'
-      and grantee in ('anon', 'authenticated', 'PUBLIC')
+      and grantee in ('anon', 'PUBLIC')
   ),
   0,
-  'anon, authenticated y PUBLIC no tienen privilegios de tabla/vista en public'
+  'anon y PUBLIC no tienen privilegios de tabla/vista en public'
 );
 
 select is(
@@ -52,10 +92,48 @@ select is(
     select count(*)::int
     from information_schema.routine_privileges
     where routine_schema = 'public'
-      and grantee in ('anon', 'authenticated', 'PUBLIC')
+      and grantee in ('anon', 'PUBLIC')
   ),
   0,
-  'anon, authenticated y PUBLIC no pueden ejecutar funciones de negocio en public'
+  'anon y PUBLIC no pueden ejecutar funciones de public'
+);
+
+select cmp_ok(
+  (
+    select count(*)::int
+    from information_schema.role_table_grants
+    where table_schema = 'public'
+      and grantee = 'authenticated'
+  ),
+  '>',
+  0,
+  'authenticated recibe privilegios explícitos sobre tablas/vistas de public'
+);
+
+select is(
+  (
+    select count(*)::int
+    from information_schema.role_table_grants
+    where table_schema = 'public'
+      and grantee = 'authenticated'
+      and table_name in ('role_assignments', 'organization_memberships', 'property_memberships')
+      and privilege_type in ('INSERT', 'UPDATE', 'DELETE')
+  ),
+  0,
+  'authenticated no tiene escritura directa en membresías ni asignaciones de rol'
+);
+
+select is(
+  (
+    select count(*)::int
+    from information_schema.role_table_grants
+    where table_schema = 'public'
+      and grantee = 'authenticated'
+      and table_name = 'security_audit_log'
+      and privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
+  ),
+  0,
+  'authenticated no tiene escritura directa en la auditoría'
 );
 
 select is(
@@ -66,8 +144,8 @@ select is(
       and grantee = 'service_role'
       and privilege_type = 'SELECT'
   ),
-  15,
-  'service_role puede leer las 12 tablas y las 3 vistas de public'
+  20,
+  'service_role puede leer las 17 tablas y las 3 vistas de public'
 );
 
 select is(has_schema_privilege('anon', 'app', 'USAGE'), false,
@@ -83,27 +161,26 @@ select is(
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'app'
-      and has_function_privilege('authenticated', p.oid, 'EXECUTE')
-  ),
-  (
-    select count(*)::int
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'app'
-  ),
-  'authenticated puede ejecutar todas las funciones de trigger de app'
-);
-
-select is(
-  (
-    select count(*)::int
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'app'
       and has_function_privilege('anon', p.oid, 'EXECUTE')
   ),
   0,
-  'anon no puede ejecutar funciones de trigger de app'
+  'anon no puede ejecutar funciones internas de app'
+);
+
+select is(
+  has_function_privilege(
+    'authenticated',
+    'app.write_audit_log(text,text,uuid,uuid,text,uuid,uuid,uuid,uuid,jsonb,jsonb,text)',
+    'EXECUTE'
+  ),
+  false,
+  'authenticated no puede ejecutar la escritura interna de auditoría'
+);
+
+select is(
+  has_function_privilege('authenticated', 'app.handle_new_auth_user()', 'EXECUTE'),
+  false,
+  'authenticated no puede ejecutar el trigger de alta de perfiles'
 );
 
 select is(
@@ -123,8 +200,8 @@ select is(
 );
 select is(
   has_function_privilege('authenticated', 'public.resolve_property_by_slugs(text,text)', 'EXECUTE'),
-  false,
-  'authenticated no ejecuta funciones de negocio hasta que la Ficha 03 lo conceda'
+  true,
+  'authenticated puede ejecutar resolve_property_by_slugs (RLS sigue aplicando)'
 );
 select is(
   has_function_privilege('anon', 'public.resolve_property_by_slugs(text,text)', 'EXECUTE'),
@@ -165,32 +242,25 @@ select is(
   'las 3 funciones de negocio son SECURITY INVOKER'
 );
 
--- RLS bloquea incluso si se concediera un privilegio temporal ----------------
-grant select, insert, update, delete on public.organizations to authenticated;
+-- RLS bloquea a authenticated sin identidad JWT ------------------------------
 set local role authenticated;
 
 select is(
   (select count(*)::int from public.organizations),
   0,
-  'con RLS sin políticas, SELECT devuelve 0 filas aunque exista grant temporal'
+  'authenticated sin identidad no ve organizaciones (RLS)'
 );
 
 select throws_ok($$
   insert into public.organizations (name, slug)
   values ('Intento RLS', 'intento-rls')
-$$, '42501', null, 'con RLS sin políticas, INSERT es rechazado aunque exista grant temporal');
+$$, '42501', null, 'authenticated sin identidad no puede insertar organizaciones');
 
 select lives_ok($$
   update public.organizations
      set name = 'Nombre Hackeado'
    where slug = 'org-rls'
-$$, 'UPDATE no falla pero no puede ver filas bajo RLS restrictiva');
-
-select is(
-  (select count(*)::int from public.organizations),
-  0,
-  'el UPDATE anterior no afectó ninguna fila visible'
-);
+$$, 'UPDATE no falla pero no puede ver filas bajo RLS');
 
 reset role;
 

@@ -1,11 +1,12 @@
-# Validación — Fichas 01 y 02
+# Validación — Fichas 01, 02 y 03
 
-Registro de la validación ejecutada el **29 de diciembre de 2026** sobre la rama `dev` (partiendo de `main` en `479b589`):
+Registro de las validaciones ejecutadas sobre la rama `dev` (partiendo de `main` en `479b589`):
 
-- **Ficha 01** (secciones siguientes): app y prototipo con datos mock y sin backend conectado.
-- **Ficha 02**: capa de datos PostgreSQL/Supabase local, seed y pruebas pgTAP ([ir a la sección](#ficha-02--capa-de-datos-postgresqlsupabase-local)).
+- **Ficha 01** (validada el 29 de diciembre de 2026): app y prototipo con datos mock y sin backend conectado.
+- **Ficha 02** (validada el 29 de diciembre de 2026): capa de datos PostgreSQL/Supabase local, seed y pruebas pgTAP ([ir a la sección](#ficha-02--capa-de-datos-postgresqlsupabase-local)).
+- **Ficha 03** (validada el 30 de diciembre de 2026): autenticación de staff, RBAC relacional, RLS, auditoría, utilidades frontend y proxy `/app` ([ir a la sección](#ficha-03--autenticación-rbac-rls-y-auditoría)).
 
-La Ficha 02 no modificó el código de la app; al final de su sección se registra la revalidación de `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build` y la comprobación HTTP de rutas.
+Las Fichas 02 y 03 no modificaron las pantallas ni los mocks de la Ficha 01. Al final de la sección de la Ficha 03 se registra la revalidación completa de migraciones, pgTAP, `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build` y la comprobación HTTP de rutas demo y proxy.
 
 ## Entorno
 
@@ -276,4 +277,95 @@ pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm lint
 pnpm build
+```
+
+---
+
+## Ficha 03 — Autenticación, RBAC, RLS y auditoría
+
+Validación ejecutada el **30 de diciembre de 2026** sobre la rama `dev` (sin proyecto remoto ni cambios en producción). Cubre las 3 migraciones nuevas, la configuración local de Supabase Auth, las utilidades frontend (`src/lib/auth`, `src/lib/data`, `src/lib/authorization`, `src/lib/navigation`), el proxy `src/proxy.ts` y las 4 suites pgTAP de seguridad.
+
+### Entorno Ficha 03
+
+| Elemento | Valor |
+| --- | --- |
+| Supabase CLI / Docker | 3.5.0 / 28.0.1 |
+| Contenedor PostgreSQL | `supabase_db_hotel_request` en `127.0.0.1:54322` (PostgreSQL 17.12) |
+| Stack local | Solo base de datos (`start -x gotrue,…`): **sin servidor GoTrue/Mailpit**; `supabase/config.jsonc` contiene la configuración de Auth preparada |
+| Node.js / pnpm / Next.js | v24.22.2 / 8.15.1 / 16.5.3 |
+| Dependencias nuevas | `@supabase/supabase-js` 2.121.0, `@supabase/ssr` 0.12.7 |
+| Proyecto remoto | Ninguno; no se ejecutó `supabase link`, `db push` ni `--remote`; no hay `.env` |
+| Fecha | 2026-12-30 |
+
+### Comandos y resultados Ficha 03
+
+| # | Comando | Resultado |
+| --- | --- | --- |
+| 1 | `supabase db reset` | Correcto: recrea la base, aplica las **10 migraciones** (7 de F02 intactas + `20261230100000`, `20261230100100`, `20261230100200` de F03) y ejecuta `supabase/seed.sql` sin errores. |
+| 2 | `supabase db lint --schema app,public --fail-on warning` | Correcto: **“No schema errors found”**. Nota: sin `--schema`, el linter también analiza `extensions` y falla con errores/falsos positivos de las funciones de pgTAP instaladas por los tests; los esquemas propios están limpios. |
+| 3 | `supabase test db` (workaround de montaje) | Correcto: **Files=8, Tests=593, Result: PASS** (detalle abajo). |
+| 4 | Introspección de seguridad | **17 tablas** en `public`, **17 con RLS**; **54 políticas** todas `TO authenticated`, **0** para `anon`/`PUBLIC`, **0** `USING (true)`/`WITH CHECK (true)`, **0** `FOR ALL`; 4 políticas en cada tabla de negocio F02, 2 en `user_profiles` (SELECT/UPDATE) y 1 SELECT en `organization_memberships`, `property_memberships`, `role_assignments` y `security_audit_log`. |
+| 5 | Introspección de funciones/objetos | **39 funciones públicas** (3 `SECURITY INVOKER` F02 + 36 `SECURITY DEFINER` F03: 26 helpers, 8 RPCs, 2 procedimientos privilegiados); **24 funciones `app`** (14 `SECURITY DEFINER`); **42 triggers** (41 en `public` + 1 en `auth.users`); **132 constraints**; **63 índices**; **1 secuencia** (`public.security_audit_log_id_seq`, solo `postgres`/`service_role`). `platform_assign_owner`/`platform_revoke_owner` solo `postgres`/`service_role`; `anon`/`PUBLIC` sin privilegios. |
+| 6 | Pruebas de seguridad con identidades autenticadas simuladas | **Aislamiento** organización A vs B, propiedad A1/A2/B y departamentos (Governança/Manutenção/Serviço de Quarto); `reception`/`operations_admin` ven los 3 departamentos de su propiedad; `department_admin`/`operator` solo los asignados. **Múltiples asignaciones** (2 propiedades, 2 departamentos), revocaciones y cascadas que retiran acceso. **Escalamiento bloqueado**: `operator` no puede asignarse `department_admin`; `department_admin` no asigna `operations_admin`; `operations_admin` no asigna `organization_admin`; ninguna RPC normal asigna `platform_owner`; usuario no modifica sus asignaciones directamente. **Usuario desactivado** no opera; membresía revocada pierde acceso; `anon` sin acceso a organizaciones/habitaciones/helpers. |
+| 7 | `pnpm install --frozen-lockfile` | Correcto: *Lockfile is up to date* (`Already up to date`). |
+| 8 | `pnpm typecheck` | Correcto, sin errores. |
+| 9 | `pnpm lint` | Correcto, sin errores ni advertencias. |
+| 10 | `pnpm build` | Correcto (`✓ Compiled successfully`, TypeScript OK, 7 páginas estáticas + `ƒ Proxy (Middleware)`), **sin variables de entorno**. |
+| 11 | `pnpm start --port 3217` + comprobación HTTP (Node `fetch`) | `/`, `/demo/guest`, `/demo/department`, `/demo/reception`, `/manifest.webmanifest` → **200**; `/rota-inexistente` → **404**; `/app` → **307** a `/login?error=auth_not_configured`; `/app/roles?x=1` → **307** a `/login?error=auth_not_configured&next=%2Fapp%2Froles%3Fx%3D1` (redirección fail-closed y `next` saneado). |
+| 12 | Revisión de secretos y aislamiento de la demo | Sin `.env`/`.env.local`/`*.pem` (solo `.env.example` con comentarios); sin claves ni `service_role` real en el repo (`service_role` solo se menciona en comentarios/código de rechazo de `src/lib/auth/config.ts` y en migraciones/docs/tests como nombre de rol PostgreSQL); `process.env` solo lee `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` en `src/lib/auth/config.ts`; ninguna pantalla/componente/módulo demo (`src/app`, `src/components`, `src/modules`, `src/mocks`, `src/lib/repositories`, `src/config`, `src/hooks`) importa `src/lib/auth`, `src/lib/data`, `src/lib/authorization`, `src/lib/navigation` ni `@supabase/*`; no existen páginas `/login` ni `/app/*`. |
+
+### Pruebas pgTAP Ficha 03
+
+Ejecución (resumen):
+
+```text
+01_schema_and_constraints.sql .................... ok (51 aserciones)
+02_settings_inheritance.sql ...................... ok (39)
+03_catalogs_and_articles.sql ..................... ok (60)
+04_rls_and_privileges.sql ........................ ok (29)
+05_seed_verification.sql ......................... ok (18)
+06_security_model_and_privileges.sql ............. ok (60)
+07_rbac_rpcs_escalation_and_disabled.sql ......... ok (137)
+08_rls_tenant_isolation.sql ...................... ok (199)
+All tests successful.
+Files=8, Tests=593, Result: PASS
+```
+
+| Archivo | Ficha | Qué valida |
+| --- | --- | --- |
+| `01`–`03`, `05` | F02 | Esquema/constraints/borrado (51), herencia de settings (39), catálogos/artículos (60) y seed (18); sin cambios en F03. |
+| `04_rls_and_privileges.sql` | F02→F03 | Actualizado a F03 (29): 17 tablas con RLS y 54 políticas, 0 `anon`/`PUBLIC`, 0 `USING(true)`, privilegios de `authenticated`/`service_role`, denegación `anon`/`PUBLIC`, vistas `security_invoker`, funciones `SECURITY INVOKER` ejecutables por `authenticated`, bloqueo real de DML directo bajo RLS. |
+| `06_security_model_and_privileges.sql` | F03 | 60 aserciones: 5 tablas de seguridad, constraints/FKs/índices parciales, roles/alcances válidos e inválidos, alta automática de perfil desde `auth.users`, auditoría append-only, protección de `status`/identidad, `search_path` de `SECURITY DEFINER`, `anon`/`PUBLIC` sin acceso, ausencia de tablas de estancias/códigos/solicitudes/notificaciones. |
+| `07_rbac_rpcs_escalation_and_disabled.sql` | F03 | 137 aserciones: helpers de autorización, matriz de autoridad de RPCs, autoasignación/auto-membresía/autoestado bloqueados, escalamiento entre roles, `platform_owner` solo por procedimiento privilegiado, asignaciones múltiples, revocaciones y cascadas, usuario desactivado, protección del último owner y lectura de auditoría por ámbito. |
+| `08_rls_tenant_isolation.sql` | F03 | 199 aserciones: aislamiento real con `set local role authenticated` + `request.jwt.claims`: organizaciones A/B, propiedades A1/A2/B, departamentos, escrituras permitidas/denegadas, catálogos/artículos, perfiles/membresías/roles/auditoría, asignaciones múltiples/revocaciones, usuario desactivado y `anon` sin acceso. |
+
+Las pruebas simulan la identidad insertando usuarios en `auth.users` (el trigger `on_auth_user_created` crea el perfil activo) y fijando `request.jwt.claims` + `set local role authenticated` dentro de transacciones con `rollback`; las operaciones privilegiadas se prueban como `service_role`/`postgres`. Procedimiento en [MIGRATIONS.md](database/MIGRATIONS.md#identidades-simuladas-en-pgtap-ficha-03).
+
+### Limitaciones de la validación Ficha 03
+
+- **Sin prueba E2E de Supabase Auth real**: el stack local usado es solo PostgreSQL (`gotrue`/Mailpit excluidos). No se probaron envío real de emails, confirmación, recuperación de contraseña, login, refresh de tokens ni cookies de sesión contra GoTrue. `src/lib/auth/*` y `src/proxy.ts` se validaron con TypeScript, ESLint, build y comprobación HTTP de la redirección fail-closed sin variables; la autorización/RLS/RBAC se validó en PostgreSQL con identidades y claims simulados.
+- **Sin UI de login ni panel `/app`**: no existen páginas `/login` ni `/app/*` en F03; `/app` sin configuración redirige a `/login?error=auth_not_configured` (que hoy daría 404 tras el redirect). La demo `/demo/*` sigue abierta y con mocks, sin conectar a Supabase.
+- **No hay proyecto remoto ni staging**: no se validó despliegue, SMTP, plantillas de email, rate limits reales ni cabeceras de infraestructura.
+- **Auditoría append-only** se garantiza por trigger frente a `UPDATE`/`DELETE`/`TRUNCATE` de roles normales, no frente a superusuario/owner de la base.
+- La incidencia de montaje de Docker Desktop bajo `~/Documents` sigue aplicando a `supabase test db` (workaround documentado arriba y en [MIGRATIONS.md](database/MIGRATIONS.md)).
+- No se ejecutó la suite E2E de Playwright de F01 contra pantallas nuevas (no las hay); solo se revalidó HTTP que las rutas demo siguen respondiendo 200 y su código no importa módulos de Supabase/auth.
+
+### Cómo reproducir la Ficha 03
+
+```bash
+supabase db reset
+supabase db lint --schema app,public --fail-on warning
+
+TMPROOT=/private/var/folders/40/jd6bxw3n6bv1mx5v03j3zvnm0000gn/T/opencode
+WORK="$TMPROOT/supa-test-workdir"
+rm -rf "$WORK" && mkdir -p "$WORK/supabase/tests/database"
+cp supabase/config.jsonc "$WORK/supabase/config.jsonc"
+cp supabase/tests/database/*.sql "$WORK/supabase/tests/database/"
+(cd "$WORK" && supabase test db)
+
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm lint
+pnpm build
+pnpm start --port 3217
 ```

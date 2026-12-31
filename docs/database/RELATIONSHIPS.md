@@ -1,6 +1,6 @@
-# Relaciones e integridad — Ficha 02
+# Relaciones e integridad — Fichas 02 y 03
 
-Complemento de [SCHEMA.md](SCHEMA.md) centrado en **cómo se relacionan las entidades**, cómo se aplica el aislamiento multi-tenant y cómo se resuelven la herencia y el borrado. El esquema se aplica con las migraciones de `supabase/migrations/` (ver [MIGRATIONS.md](MIGRATIONS.md)).
+Complemento de [SCHEMA.md](SCHEMA.md) centrado en **cómo se relacionan las entidades**, cómo se aplica el aislamiento multi-tenant y cómo se resuelven la herencia y el borrado. El esquema se aplica con las migraciones de `supabase/migrations/` (ver [MIGRATIONS.md](MIGRATIONS.md)). Incluye las relaciones de negocio de la Ficha 02 y las relaciones de identidad/membresías/roles/auditoría de la Ficha 03; el diagrama ER completo del submodelo de seguridad está en [ROLES_AND_PERMISSIONS.md](../security/ROLES_AND_PERMISSIONS.md#2-modelo-relacional-y-diagrama).
 
 ## Jerarquía y alcance
 
@@ -16,11 +16,15 @@ organizations (tenant raíz)
 ├─ catalogs compartidos (property_id NULL) ── catalog_articles ── articles compartidos
 ├─ organization_settings ── setting_definitions
 ├─ floors / rooms / properties también llevan organization_id propio
-└─ (Fichas posteriores) memberships, stays, service_requests, notifications…
+├─ organization_memberships ── user_profiles (F03)
+├─ property_memberships (org + property + user_profiles) (F03)
+├─ role_assignments (user_profiles + rol/ámbito/org/property_department) (F03)
+├─ security_audit_log (actor/target/ámbito, sin FKs) (F03)
+└─ (Fichas posteriores) stays, service_requests, notifications…
 ```
 
 - **Tenant = organización**. Todas las tablas operativas llevan `organization_id` (directa o por la propiedad) y las FK compuestas impiden cruzar datos entre organizaciones o propiedades.
-- **Aislamiento operativo = propiedad**. Dos hoteles de la misma cadena comparten organización, plantillas de catálogo y ajustes heredados, pero no habitaciones, pisos, catálogos locales, configuraciones locales ni (en fichas futuras) solicitudes o personal.
+- **Aislamiento operativo = propiedad**. Dos hoteles de la misma cadena comparten organización, plantillas de catálogo y ajustes heredados, pero no habitaciones, pisos, catálogos locales, configuraciones locales ni personal/asignaciones de propiedad (salvo `platform_owner` o `organization_admin` de la organización). Las solicitudes y notificaciones llegarán en F04.
 - **Departamentos**: el catálogo de claves es global (`departments`); qué departamentos ofrece cada propiedad y con qué nombre/estado se define en `property_departments`.
 - **Configuración**: la organización define valores base; cada propiedad hereda (`NULL` en columnas de config o ausencia de fila en `property_settings`) y puede sobrescribir sin copiar.
 
@@ -59,6 +63,30 @@ Triggers `BEFORE UPDATE` impiden mover filas entre tenants/propiedades/departame
 
 Para “mover” una entidad de propiedad o ámbito debe crearse una nueva y desactivarse/eliminarse la anterior según las reglas de borrado. Esto evita cambios accidentales de tenant/propiedad en datos operativos e históricos.
 
+## Relaciones de seguridad (Ficha 03)
+
+| Relación | Cardinalidad | Integridad |
+| --- | --- | --- |
+| `auth.users` → `user_profiles` | 1 : 1 | `id` PK/FK (`ON DELETE CASCADE`); trigger `on_auth_user_created` crea el perfil; sin credenciales |
+| `organizations` ↔ `user_profiles` vía `organization_memberships` | N : M con historial | FK a ambos; índice único parcial de membresía **activa** por `(organization_id, user_id)`; `DELETE` bloqueado; revocación en cascada a propiedades/roles |
+| `properties` ↔ `user_profiles` vía `property_memberships` | N : M con historial | FK compuesta `(property_id, organization_id) → properties(id, organization_id)`; trigger exige propiedad de la org y membresía de org activa; activa única por `(property_id, user_id)`; `DELETE` bloqueado |
+| `user_profiles` → `role_assignments` | 1 : N | Varias asignaciones simultáneas (roles/ámbitos distintos); índice parcial único por asignación activa usuario+rol+ámbito; sin `DELETE` |
+| `organizations` → `role_assignments` | 1 : N (opcional) | `organization_id` obligatorio salvo `scope_type = 'platform'` (`platform_owner`); CHECK de forma por rol/alcance |
+| `properties` → `role_assignments` | 1 : N (opcional) | `property_id` obligatorio en alcance `property`/`department`; FK compuesta con `organization_id`; `NULL` en `platform`/`organization` |
+| `property_departments` → `role_assignments` | 1 : N (opcional) | `property_department_id` obligatorio en alcance `department`; FK compuesta `(property_department_id, property_id, organization_id) → property_departments(id, property_id, organization_id)`; único por asignación activa |
+| `user_profiles` → `role_assignments.granted_by` / `revoked_by` | 1 : N | `granted_by` obligatorio en roles normales, `NULL` solo en `platform_owner`; CHECK impide autoasignación (`granted_by <> user_id`) |
+| `security_audit_log` | Independiente (sin FKs) | Referencias lógicas a actor/target/org/property/property_department; conserva historial aunque cambien entidades; append-only |
+
+Reglas de coherencia de `role_assignments`:
+
+- `platform_owner` → `scope_type = 'platform'`, `organization_id/property_id/property_department_id` todos `NULL`, flags `false`, `granted_by NULL`; solo `platform_assign_owner`/`service_role`/`postgres`.
+- `organization_admin` → `scope_type = 'organization'`, `organization_id NOT NULL`, `property_id`/`property_department_id NULL`, flags `false`.
+- `operations_admin` / `reception` → `scope_type = 'property'`, `organization_id` y `property_id NOT NULL`, `property_department_id NULL`, flags `false`.
+- `department_admin` → `scope_type = 'department'`, `organization_id` + `property_id` + `property_department_id NOT NULL` y coherentes, `can_manage_operators` permitido, `can_change_priority` debe ser `false`.
+- `operator` → `scope_type = 'department'`, ámbitos obligatorios y coherentes, `can_change_priority` permitido, `can_manage_operators` debe ser `false`.
+- Insert solo activo (`revoked_at/by/reason` nulos); `UPDATE` solo permite transición `active → revoked` con `revoked_at >= created_at`; `DELETE` bloqueado. Target debe estar activo y tener membresías activas de organización (y propiedad/departamento para roles de propiedad/departamento).
+- Triggers de cascada: revocar `property_memberships` revoca asignaciones activas de ese usuario en esa propiedad; revocar `organization_memberships` revoca membresías de propiedad y luego asignaciones activas restantes de esa org/usuario.
+
 ## Cardinalidades
 
 | Relación | Cardinalidad | Notas |
@@ -92,7 +120,7 @@ salida:   property_id, organization_id, property_name, organization_slug, proper
 
 - Evita colisiones entre tenants: dos organizaciones pueden tener una propiedad con slug `curitiba`; la pareja `(org_slug, property_slug)` es única porque `slug` es único en `organizations` y `(organization_id, slug)` en `properties`.
 - Para URLs cortas del tipo `/curitiba`, la organización debe resolverse antes (por subdominio, contexto de sesión o enrutado); la función no adivina la organización.
-- Devuelve también `property_status` y `organization_status` para que el llamador aplique la lógica de suspensión (hoy no hay política de acceso; Ficha 03).
+- Devuelve también `property_status` y `organization_status` para que el llamador aplique la lógica de suspensión. La función es `SECURITY INVOKER`: desde F03 el acceso a `organizations`/`properties` bajo RLS queda limitado al ámbito del usuario autenticado (o `service_role` en servidor).
 - No expone datos sensibles y respeta RLS de las tablas subyacentes porque es `SECURITY INVOKER`.
 
 ## Herencia y precedencia
@@ -200,5 +228,11 @@ Ejemplos cubiertos por los tests (`03_catalogs_and_articles.sql`):
 | Departamento de sistema no se elimina ni se degrada; `key` inmutable | Trigger `enforce_department_rules` |
 | Timestamps `updated_at` coherentes | Trigger `set_updated_at` en todas las tablas con `updated_at` |
 | Sin borrado destructivo de organización/propiedad/datos operativos | FKs `RESTRICT` (salvo configuración/membresías indicadas) |
+| Identidad de perfil 1:1, sin credenciales; `status`/identidad protegidos | FK `user_profiles.id → auth.users.id`, trigger `enforce_user_profile_rules`, RLS/trigger de privilegios |
+| Una membresía activa por usuario+organización y por usuario+propiedad; pertenencia coherente | Índices únicos parciales + FKs compuestas + triggers de reglas |
+| Asignaciones simultáneas sin duplicados ambiguos; forma/alcance/flags válidos | CHECK + índices únicos parciales + trigger `enforce_role_assignment_rules` |
+| `platform_owner` fuera de la administración normal y último owner protegido | RPCs privilegiadas `platform_assign_owner`/`platform_revoke_owner` solo `service_role`/`postgres`, trigger/CHECK `granted_by NULL`, auditoría |
+| Revocaciones efectivas y en cascada; desactivación bloquea acceso | Triggers de cascada + helpers que exigen perfil `active`, membresías activas y `revoked_at IS NULL` |
+| Auditoría inmutable y acotada (sin secretos) | Trigger `prevent_audit_tampering` (UPDATE/DELETE/TRUNCATE), `app.write_audit_log` solo interno, límites de tamaño en CHECK |
 
-Estas invariantes se verifican en `supabase/tests/database/` (191 aserciones pgTAP, ver [VALIDATION.md](../VALIDATION.md#ficha-02--capa-de-datos-postgresqlsupabase-local)).
+Estas invariantes se verifican en `supabase/tests/database/` (**8 archivos, 593 aserciones pgTAP**, ver [VALIDATION.md](../VALIDATION.md#ficha-03--autenticación-rbac-rls-y-auditoría)): 01–05 para el modelo F02 (con 04 actualizado a F03) y 06–08 para identidad/roles/RPCs/aislamiento F03.

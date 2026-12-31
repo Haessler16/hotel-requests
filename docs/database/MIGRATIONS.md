@@ -1,6 +1,8 @@
-# Migraciones, seeds y entorno local — Ficha 02
+# Migraciones, seeds y entorno local — Fichas 02 y 03
 
-Guía reproducible para aplicar el esquema de **Hotel Requests** en PostgreSQL/Supabase **solo en local**, ejecutar el seed de desarrollo y validar la base con pgTAP. En esta ficha no hay proyecto Supabase remoto, no se ha hecho `supabase link` y no se ejecuta nada contra producción.
+Guía reproducible para aplicar el esquema de **Hotel Requests** en PostgreSQL/Supabase **solo en local**, ejecutar el seed de desarrollo y validar la base con pgTAP. Cubre las 10 migraciones de las Fichas 02 (modelo de datos) y 03 (identidades, RBAC, RLS y auditoría). No hay proyecto Supabase remoto, no se ha hecho `supabase link` y no se ejecuta nada contra producción.
+
+> **Nota Ficha 03**: las 3 migraciones nuevas (`20261230100000`–`20261230100200`) son locales y **no se ha editado ninguna migración de la Ficha 02** (`20261229100000`–`20261229100600`). Todas las migraciones actuales son locales; si en el futuro se aplican en un entorno compartido, no deben editarse las ya aplicadas: crear una migración posterior.
 
 ## Requisitos
 
@@ -16,7 +18,7 @@ No hay `psql` en el host de referencia; las consultas manuales se hacen con `doc
 
 ## Arranque de la base local
 
-El stack completo de Supabase (Auth, Studio, PostgREST, Realtime, etc.) no es necesario para la Ficha 02. Se arranca solo la base:
+El stack completo de Supabase (Auth, Studio, PostgREST, Realtime, etc.) no es necesario para las validaciones de F02/F03. Se arranca solo la base (el stack mínimo excluye `gotrue`, por lo que no hay servidor Auth/Mailpit real; `supabase/config.jsonc` sí contiene la configuración de Auth preparada para cuando se levante el stack completo):
 
 ```bash
 supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
@@ -40,8 +42,11 @@ Ubicación: `supabase/migrations/`. Se aplican **en orden de nombre** con `supab
 | `20261229100400_floors_and_rooms.sql` | `floors` (numeración libre por propiedad), `rooms` (piso opcional de la misma propiedad, unicidad por propiedad, `metadata` acotada), FKs compuestas triples |
 | `20261229100500_catalogs_and_articles.sql` | `catalogs`, `articles` (compartidos vs propios), `catalog_articles` (membresías y overrides), triggers de alcance y `resolve_property_catalog()` |
 | `20261229100600_rls_and_grants.sql` | RLS habilitado en las 12 tablas sin políticas, revocación de privilegios para `public`/`anon`/`authenticated`, grants solo a `service_role`, permisos del esquema `app`, revocación de privilegios por defecto de `postgres` en `public` para `anon`/`authenticated` |
+| `20261230100000_security_model_and_audit.sql` | F03: `user_profiles`, `organization_memberships`, `property_memberships`, `role_assignments`, `security_audit_log`; RLS habilitada en las 5; trigger `on_auth_user_created` + backfill; `app.write_audit_log`; triggers de reglas/auditoría/cascada; protección de perfil y columnas privilegiadas; restricciones, índices parciales activos y privilegios base |
+| `20261230100100_authorization_functions_and_rpcs.sql` | F03: 26 helpers de autorización `SECURITY DEFINER` desde `auth.uid()` (perfil activo/membresía/rol no revocado), 8 RPCs auditadas de asignación/revocación/membresías/estado y 2 procedimientos privilegiados de `platform_owner` solo `service_role`/`postgres`; grants/revokes de `EXECUTE` |
+| `20261230100200_rls_policies_and_grants.sql` | F03: 54 políticas RLS explícitas por operación solo `authenticated`, privilegios explícitos de esquema/tablas/vistas/secuencias/funciones, denegación total a `anon`/`PUBLIC` (incluidas funciones de `app`) y comentarios de estado |
 
-Todas las migraciones son idempotentes respecto de un `db reset` limpio (no usan `if not exists` para tablas; recrean la base). Una vez aplicadas a un entorno real, los cambios posteriores deben ir en **nuevas migraciones**, no editando las existentes.
+Todas las migraciones son idempotentes respecto de un `db reset` limpio (no usan `if not exists` para tablas; recrean la base). Una vez aplicadas en un entorno compartido/real, los cambios posteriores deben ir en **nuevas migraciones**, no editando las existentes. En F03 no se editó ninguna migración de F02; la única migración previa modificada fue un test (`04_rls_and_privileges.sql`) para reflejar las políticas reales.
 
 ### Aplicar todo (reset local)
 
@@ -59,6 +64,9 @@ Seeding globals from roles.sql...
 Applying migration 20261229100000_app_schema_and_helpers.sql...
 ...
 Applying migration 20261229100600_rls_and_grants.sql...
+Applying migration 20261230100000_security_model_and_audit.sql...
+Applying migration 20261230100100_authorization_functions_and_rpcs.sql...
+Applying migration 20261230100200_rls_policies_and_grants.sql...
 Seeding data from supabase/seed.sql...
 Restarting containers...
 Finished supabase db reset on branch dev.
@@ -70,10 +78,10 @@ Finished supabase db reset on branch dev.
 
 ```bash
 supabase db lint                 # nivel warning por defecto
-supabase db lint --fail-on warning
+supabase db lint --schema app,public --fail-on warning
 ```
 
-Resultado en la validación de la Ficha 02: **“No schema errors found”** (esquemas `app`, `extensions`, `public`).
+Resultado en la validación de las Fichas 02 y 03: **“No schema errors found”** en `app` y `public`. Nota: si pgTAP ya está instalado (lo instalan los tests en `extensions`) y se ejecuta `supabase db lint --fail-on warning` sin `--schema`, el linter analiza también las funciones de la extensión pgTAP y reporta errores/falsos positivos ajenos al proyecto; por eso el comando reproducible filtra `--schema app,public` (también sirve ejecutarlo justo tras `supabase db reset`, antes de los tests).
 
 ## Seed de desarrollo
 
@@ -89,7 +97,7 @@ Archivo: `supabase/seed.sql`. Se ejecuta automáticamente en `supabase db reset`
   - Departamentos base `governance`, `maintenance`, `room_service` (`is_system = true`).
   - Departamentos habilitados en la propiedad demo con nombres `Governança`, `Manutenção`, `Serviço de Quarto`.
   - Definiciones `catalog.inherit_from_organization` (`true`) y `catalog.allow_property_overrides` (`true`).
-  - No siembra catálogos, artículos, miembros ni settings de organización/propiedad.
+  - No siembra catálogos, artículos, miembros, usuarios de Auth, membresías, roles ni settings de organización/propiedad. La Ficha 03 no modificó el seed.
 
 ### Verificar idempotencia manualmente
 
@@ -122,9 +130,12 @@ Ubicación: `supabase/tests/database/`. Cada archivo abre una transacción (`beg
 | `01_schema_and_constraints.sql` | 51 | Alta de organizaciones/propiedades, unicidad de slugs, timezone inválida, resolución por URL, pisos, habitaciones (aislamiento entre propiedades, unicidad por propiedad, piso de otra propiedad, organización cruzada, `floor_id` opcional), `updated_at`, reglas de borrado (`RESTRICT`), departamentos (`key` única/formato/inmutable, sistema no eliminable), `property_departments` (unicidad por propiedad, habilitación independiente, herencia de nombre, inmutabilidad de tenant) |
 | `02_settings_inheritance.sql` | 39 | Precedencia default → organización → propiedad, origen en la vista, no copia a propiedades, aislamiento entre propiedades y organizaciones, validación de tipos, claves desconocidas, coherencia de organización en `property_settings`, inmutabilidad de `value_type`, cambio de default, herencia de timezone/locales, coherencia de locales heredados |
 | `03_catalogs_and_articles.sql` | 60 | Catálogos por ámbito (org/propiedad), unicidad, artículos compartidos vs propios, colisión de claves entre ámbitos, disponibilidad, miembros y overrides solo en catálogo de propiedad, aislamiento entre propiedades, resolución del catálogo efectivo (herencia activada/desactivada, ocultar, sobrescribir, catálogo/artículo inactivo, otra organización), borrado en cascada solo de membresías |
-| `04_rls_and_privileges.sql` | 23 | RLS en las 12 tablas, 0 políticas, 0 grants a `anon`/`authenticated`/`PUBLIC`, acceso `service_role`, permisos de `app`, ejecución de funciones de negocio, `security_invoker` en vistas, `SECURITY INVOKER` en funciones, bloqueo real de SELECT/INSERT/UPDATE con RLS sin políticas incluso con grant temporal |
+| `04_rls_and_privileges.sql` | 29 | **Actualizado en F03**: RLS en las 17 tablas, 54 políticas explícitas (0 para `anon`/`PUBLIC`, 0 `USING(true)`), políticas solo `authenticated`, grants acotados a `authenticated`, denegación total a `anon`/`PUBLIC`, acceso `service_role`, permisos de `app`, funciones de negocio `SECURITY INVOKER` ejecutables por `authenticated`, `security_invoker` en vistas, bloqueo efectivo de SELECT/INSERT/UPDATE/UPDATE directo bajo RLS |
 | `05_seed_verification.sql` | 18 | Organización y propiedad demo, resolución `/curitiba` por slugs, pisos, 9 habitaciones y su piso, departamentos base y `is_system`, departamentos habilitados/efectivos, definiciones de settings, configuración efectiva (timezone propia, locale heredado), ausencia de catálogos/artículos en el seed |
-| **Total** | **191** | |
+| `06_security_model_and_privileges.sql` | 60 | **Nuevo F03**: 5 tablas de seguridad, constraints/índices/FKs, roles/alcances válidos e inválidos, alta automática de perfiles desde `auth.users`, auditoría append-only, protección de `status`/identidad, privilegios de funciones `SECURITY DEFINER` (`search_path`), `anon`/`PUBLIC` sin acceso, ausencia de tablas de estancias/códigos/solicitudes/notificaciones |
+| `07_rbac_rpcs_escalation_and_disabled.sql` | 137 | **Nuevo F03**: helpers de autorización, matriz de autoridad de RPCs, autoasignación/auto-membresía/autoestado bloqueados, escalamiento (`operator` → `department_admin`, `department_admin` → `operations_admin`, `operations_admin` → `organization_admin`, nadie asigna `platform_owner` por RPC normal), asignaciones múltiples (2 propiedades, 2 departamentos), revocación de rol y cascadas de membresía, usuario desactivado, bootstrap privilegiado de `platform_owner` y protección del último owner, lectura de auditoría por ámbito |
+| `08_rls_tenant_isolation.sql` | 199 | **Nuevo F03**: aislamiento real con `set local role authenticated` + claims `request.jwt.claims`: organización A vs B (admin/miembro), propiedad A1/A2/B (empleado/`operations_admin`/`organization_admin`), departamentos (Governança vs Manutenção vs Serviço de Quarto; `reception`/`operations_admin` ven los 3; `department_admin`/`operator` solo los asignados), escrituras permitidas/denegadas, catálogos/artículos, perfiles/membresías/roles/auditoría, múltiples asignaciones y revocaciones, usuario desactivado, `anon` sin acceso a organizaciones/habitaciones/helpers |
+| **Total** | **593** | **8 archivos** (F02: 01=51, 02=39, 03=60, 05=18; F03: 04=29, 06=60, 07=137, 08=199) |
 
 ### Ejecución con `supabase test db`
 
@@ -166,7 +177,24 @@ cd "$WORK"
 supabase test db
 ```
 
-Salida esperada: `All tests successful. Files=5, Tests=191 ... Result: PASS`. Los archivos fuente de verdad siguen siendo `supabase/tests/database/*.sql` del repositorio; si se editan, hay que volver a copiarlos al workdir. Alternativa definitiva: mover el repo a una ruta permitida por Docker Desktop o habilitar la carpeta en *Settings → Resources → File Sharing*.
+Salida esperada: `All tests successful. Files=8, Tests=593 ... Result: PASS`. Los archivos fuente de verdad siguen siendo `supabase/tests/database/*.sql` del repositorio; si se editan, hay que volver a copiarlos al workdir. Alternativa definitiva: mover el repo a una ruta permitida por Docker Desktop o habilitar la carpeta en *Settings → Resources → File Sharing*.
+
+#### Identidades simuladas en pgTAP (Ficha 03)
+
+Las pruebas de RLS/RBAC no usan un servidor GoTrue real: insertan usuarios directamente en `auth.users` (el trigger `on_auth_user_created` crea su `user_profiles` activo) y simulan la sesión con:
+
+```sql
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"<uuid-del-usuario>","role":"authenticated"}',
+  true
+);
+set local role authenticated;
+-- ... aserciones ...
+reset role;
+```
+
+Cada archivo/test corre en una transacción con `rollback`. Las operaciones privilegiadas (`platform_assign_owner`/`platform_revoke_owner`) se prueban con claims `service_role` o como `postgres`. Esto valida la autorización real de PostgreSQL (funciones, RLS, triggers, RPCs) pero no el flujo HTTP de Supabase Auth (email/confirmación/refresh), que requiere levantar GoTrue/Mailpit y queda documentado como limitación en [VALIDATION.md](../VALIDATION.md).
 
 ## Consultas manuales e inspección
 
@@ -203,18 +231,21 @@ docker exec -i supabase_db_hotel_request psql -U postgres -d postgres -c
    - Trigger `app.set_updated_at()` en todas las tablas con `updated_at`; inmutabilidad de columnas de alcance con `app.enforce_immutable_columns(...)` o trigger específico.
    - Índices justificados por consultas/FKs; evitar duplicar el prefijo de un índice existente.
 3. Seguridad:
-   - `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` y políticas explícitas por operación y rol en la migración de la ficha que corresponda (no usar `USING (true)`).
-   - Conceder `GRANT` explícitos a `authenticated`/`anon` solo si hay política que lo justifique. Recordar que la migración `...100600_rls_and_grants.sql` ya revocó los privilegios por defecto de `postgres` en `public` para `anon`/`authenticated`/`PUBLIC`.
-   - Vistas con `security_invoker = true`; funciones de negocio `SECURITY INVOKER` con `set search_path = ''` y nombres calificados. Si se justifica `SECURITY DEFINER`, documentar motivo, fijar `search_path` y restringir `EXECUTE`.
-   - No exponer `service_role` ni claves en el cliente; no usar `service_role` en migraciones de RLS.
+   - `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` y políticas explícitas `SELECT`/`INSERT`/`UPDATE`/`DELETE` separadas, `TO authenticated` salvo justificación; no usar `USING (true)`/`WITH CHECK (true)`.
+   - Conceder `GRANT` explícitos a `authenticated` solo si hay política que lo justifique; `anon`/`PUBLIC` sin acceso a datos internos. Recordar que `...100600_rls_and_grants.sql` y `...100200` ya revocaron privilegios por defecto/explícitos para `public`/`anon`.
+   - Para consultas dentro de políticas sobre tablas de seguridad, usar helpers `SECURITY DEFINER` con `search_path = ''` y todos los objetos calificados (evita recursión RLS). Si se justifica `SECURITY DEFINER`, documentar motivo, fijar `search_path`, exigir perfil activo/membresía/rol no revocado y restringir `EXECUTE` (revocar de `PUBLIC`/`anon`).
+   - Escrituras de membresías/roles/auditoría: no conceder DML a `authenticated`; exponer RPCs `SECURITY DEFINER` que verifiquen autoridad del actor, bloqueen autoasignación, fijen el ámbito y escriban en `security_audit_log`.
+   - Toda función nueva en `app` debe recibir `REVOKE ALL ... FROM PUBLIC, anon` explícito (PostgreSQL concede `EXECUTE` a `PUBLIC` por defecto en funciones nuevas). No exponer `service_role` ni claves en el cliente; no usar `service_role` en políticas RLS.
+   - `platform_owner` solo por procedimiento privilegiado `service_role`/`postgres` auditado y con protección del último owner.
 4. Tests: añadir archivo(s) pgTAP en `supabase/tests/database/` con `plan(N)` correcto, incluyendo casos de aislamiento cruzado y de borrado, y actualizar [VALIDATION.md](../VALIDATION.md).
-5. Ejecutar `supabase db reset`, suite completa de pgTAP y `supabase db lint --fail-on warning`.
+5. Ejecutar `supabase db reset`, suite completa de pgTAP y `supabase db lint --schema app,public --fail-on warning`.
 6. Actualizar [SCHEMA.md](SCHEMA.md), [RELATIONSHIPS.md](RELATIONSHIPS.md) y [DECISIONS.md](../architecture/DECISIONS.md) si cambia el modelo.
 7. **Nunca** `supabase db push`, `--remote`, `supabase link` ni ejecutar `seed.sql` fuera de local en esta ficha.
 
 ## Alcance y límites
 
 - Sin proyecto remoto, sin despliegue, sin credenciales de producción.
-- El prototipo Next.js no se conecta a esta base; `supabase/config.jsonc` existe solo para el entorno local y no se referencia desde `src/` ni desde variables de entorno de la app.
-- Los tests pgTAP se ejecutan como `postgres` (superusuario local) dentro de transacciones con `rollback`; las pruebas de RLS usan `set local role authenticated` con un `GRANT` temporal dentro de la transacción. Las políticas reales de la Ficha 03 requerirán pruebas adicionales con usuarios/claims simulados.
-- El seed no incluye usuarios de Auth (`auth.users`) ni membresías; esas tablas pertenecen a la Ficha 03.
+- El prototipo Next.js no se conecta a esta base; `supabase/config.jsonc` existe solo para el entorno local (incluida la configuración de Auth de F03) y las variables públicas `NEXT_PUBLIC_SUPABASE_*` son opcionales para el prefijo reservado `/app`. La demo `/demo/*` no importa nada de `supabase/` ni de `src/lib/auth/`.
+- Los tests pgTAP se ejecutan como `postgres` (superusuario local) dentro de transacciones con `rollback`; las pruebas de RLS/RBAC de F03 usan `set local role authenticated` + `request.jwt.claims` con identidades simuladas en `auth.users` (ver arriba).
+- El seed no incluye usuarios de Auth (`auth.users`), perfiles, membresías ni asignaciones; esas tablas son de F03 y se pueblan vía Auth/RPCs/procedimiento de bootstrap.
+- Las migraciones y el seed no se han aplicado a ningún entorno compartido; no se ejecutó `supabase db push`, `--remote` ni `supabase link`.

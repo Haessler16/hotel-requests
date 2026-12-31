@@ -1,21 +1,23 @@
-# Esquema de base de datos — Ficha 02
+# Esquema de base de datos — Fichas 02 y 03
 
-Modelo de datos relacional completo de **Hotel Requests** en PostgreSQL 17 (Supabase local), definido mediante migraciones SQL versionadas en `supabase/migrations/`. Es un modelo **multi-tenant** (organización → propiedades) pensado para cadenas hoteleras y hoteles independientes; no asume que el producto sea solo de Curitiba ni de un único hotel.
+Modelo de datos relacional de **Hotel Requests** en PostgreSQL 17 (Supabase local), definido mediante migraciones SQL versionadas en `supabase/migrations/`. Es un modelo **multi-tenant** (organización → propiedades) pensado para cadenas hoteleras y hoteles independientes; no asume que el producto sea solo de Curitiba ni de un único hotel. La Ficha 03 añade el modelo relacional de identidades, membresías, roles y auditoría, además de las funciones de autorización y políticas RLS efectivas.
 
-> **Estado**: esquema aplicado y probado en la base local de desarrollo (`127.0.0.1:54322`) con la CLI de Supabase 3.5.0. **No hay proyecto remoto, ni conexión del prototipo Next.js a esta base, ni políticas RLS de acceso todavía** (ver [MULTI_TENANCY.md](../architecture/MULTI_TENANCY.md) y [SECURITY_PRINCIPLES.md](../security/SECURITY_PRINCIPLES.md)). La Ficha 03 añadirá autenticación, membresías y políticas; la Ficha 04 las estancias y solicitudes; la Ficha 05 la funcionalidad completa de catálogos.
+> **Estado**: esquema aplicado y probado en la base local de desarrollo (`127.0.0.1:54322`) con la CLI de Supabase 3.5.0. **No hay proyecto remoto, ni conexión del prototipo Next.js a esta base, ni UI de login/panel todavía** (ver [MULTI_TENANCY.md](../architecture/MULTI_TENANCY.md), [SECURITY_PRINCIPLES.md](../security/SECURITY_PRINCIPLES.md), [ROLES_AND_PERMISSIONS.md](../security/ROLES_AND_PERMISSIONS.md), [AUTHENTICATION.md](../security/AUTHENTICATION.md) y [RLS_POLICIES.md](../security/RLS_POLICIES.md)). La Ficha 04 añadirá estancias, solicitudes, estados/notas y autenticación de huéspedes; la Ficha 05 la funcionalidad completa de catálogos y la integración/UI pendiente.
 
 ## Resumen
 
 | Elemento | Cantidad | Detalle |
 | --- | --- | --- |
-| Tablas en `public` | 12 | `organizations`, `properties`, `setting_definitions`, `organization_settings`, `property_settings`, `departments`, `property_departments`, `floors`, `rooms`, `catalogs`, `articles`, `catalog_articles` |
+| Tablas en `public` | 17 | 12 de negocio (F02): `organizations`, `properties`, `setting_definitions`, `organization_settings`, `property_settings`, `departments`, `property_departments`, `floors`, `rooms`, `catalogs`, `articles`, `catalog_articles`; 5 de seguridad (F03): `user_profiles`, `organization_memberships`, `property_memberships`, `role_assignments`, `security_audit_log` |
 | Vistas | 3 | `property_effective_config`, `property_effective_settings`, `property_departments_effective` (todas `security_invoker = true`) |
-| Funciones de negocio (`public`) | 3 | `resolve_property_by_slugs`, `get_effective_setting`, `resolve_property_catalog` (todas `SECURITY INVOKER`, `search_path = ''`) |
-| Funciones internas (`app`) | 9 | Helpers y triggers; esquema no expuesto por la API |
-| Triggers | 24 | `updated_at`, inmutabilidad, validaciones de configuración/ámbito, `updated_at` |
-| Restricciones | 94 | PK, FK, UNIQUE y CHECK |
-| Índices | 34 | Incluye los índices implícitos de PK/UNIQUE |
-| Políticas RLS | 0 | RLS habilitado en las 12 tablas y denegación por defecto (Ficha 03) |
+| Funciones de negocio (`public`, `SECURITY INVOKER`) | 3 | `resolve_property_by_slugs`, `get_effective_setting`, `resolve_property_catalog` (todas `search_path = ''`, `EXECUTE` para `authenticated` bajo RLS) |
+| Funciones de seguridad/RPC (`public`, `SECURITY DEFINER`) | 36 | 26 helpers de autorización/RLS, 6 RPCs de administración auditadas y 2 procedimientos privilegiados de `platform_owner` (detalle abajo y en [RLS_POLICIES.md](../security/RLS_POLICIES.md)) |
+| Funciones internas (`app`) | 24 | 14 `SECURITY DEFINER` (triggers de perfil/membresías/roles/auditoría/cascada/protección y `write_audit_log`) y 10 `SECURITY INVOKER` (helpers/triggers F02); esquema no expuesto por la API |
+| Triggers | 42 | 41 en `public` (F02 + F03) + 1 en `auth.users` (`on_auth_user_created`); ver tablas por tabla |
+| Restricciones | 132 | PK, FK, UNIQUE y CHECK (incluye `role_assignments` y membresías F03) |
+| Índices | 63 | Incluye los índices implícitos de PK/UNIQUE y los índices parciales únicos de membresías/asignaciones activas |
+| Políticas RLS | 54 | RLS en las 17 tablas; 54 políticas explícitas SELECT/INSERT/UPDATE/DELETE solo para `authenticated`; 0 para `anon`/`PUBLIC`; 0 `USING (true)` (F03) |
+| Secuencias | 1 | `public.security_audit_log_id_seq`, creada por `security_audit_log.id` (`bigint GENERATED ALWAYS AS IDENTITY`); el resto de identificadores son `uuid` con `gen_random_uuid()`. Uso/`SELECT`/`UPDATE` solo para `postgres` y `service_role`; sin acceso para `anon`/`PUBLIC`/`authenticated` |
 
 Todos los identificadores principales son `uuid` generados con `gen_random_uuid()`. Los nombres/descripciones son `text` (el modelo guarda un valor por fila; la localización completa es de una ficha posterior, ver [MULTI_TENANCY.md](../architecture/MULTI_TENANCY.md)). Los campos JSONB están acotados por tipo y tamaño y **no sustituyen relaciones**.
 
@@ -406,6 +408,98 @@ La funcionalidad completa de catálogos, disponibilidad horaria y administració
   - Catálogo de propiedad: solo artículos compartidos por su organización o artículos propios de esa misma propiedad (nunca de otra propiedad).
 - Índice `idx_catalog_articles_article_id` (búsqueda de membresías por artículo; la PK cubre `catalog_id`).
 
+## Modelo de seguridad (Ficha 03)
+
+La Ficha 03 añade cinco tablas en `public` para identidades de staff, pertenencia multi-tenant, roles relacionales y auditoría. El diagrama ER completo de este submodelo, la matriz de permisos y la autoridad de las RPCs están en [ROLES_AND_PERMISSIONS.md](../security/ROLES_AND_PERMISSIONS.md#2-modelo-relacional-y-diagrama); las políticas y privilegios efectivos, en [RLS_POLICIES.md](../security/RLS_POLICIES.md).
+
+### `user_profiles` — perfil 1:1 con Supabase Auth
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid PK` | FK → `auth.users(id)` `ON DELETE CASCADE`; sin contraseñas ni credenciales |
+| `display_name` | `text NOT NULL` | 1–160 sin espacios externos; por defecto nombre de metadatos o prefijo del email |
+| `avatar_url` | `text NULL` | ≤ 500 si existe |
+| `locale` | `text NOT NULL DEFAULT 'pt-BR'` | Formato BCP-47 simplificado |
+| `status` | `text NOT NULL DEFAULT 'active'` | `active` \| `disabled` |
+| `created_at` / `updated_at` | `timestamptz NOT NULL` | `updated_at` por trigger |
+
+- Trigger `on_auth_user_created` (`AFTER INSERT ON auth.users`) ejecuta `app.handle_new_auth_user()` (`SECURITY DEFINER`, `search_path = ''`) y crea el perfil activo; se hizo backfill de usuarios existentes en la migración.
+- `trg_user_profiles_enforce_rules`: bloquea `DELETE`, cambio de `id`/`created_at` y cambio de `status` por `authenticated`; solo `platform_owner`/`service_role` pueden cambiar `status` y el cambio se audita.
+- `trg_user_profiles_audit_status`: registra `user.status_changed` en `security_audit_log`.
+
+### `organization_memberships` — pertenencia a organización
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid PK` | `gen_random_uuid()` |
+| `organization_id` | `uuid NOT NULL` | FK → `organizations(id)` `ON DELETE RESTRICT` |
+| `user_id` | `uuid NOT NULL` | FK → `user_profiles(id)` `ON DELETE RESTRICT` |
+| `status` | `text NOT NULL DEFAULT 'active'` | `active` \| `revoked` |
+| `created_at` / `updated_at` | `timestamptz NOT NULL` | |
+
+- Índice único parcial `uq_organization_memberships_active_user_org`: una membresía activa por `(organization_id, user_id)`; el historial revocado se conserva.
+- No se borra (`DELETE` bloqueado); solo transición `active → revoked`. Revocar dispara cascada a `property_memberships` y `role_assignments` de esa org/usuario y audita `membership.revoked`.
+- Triggers: `trg_organization_memberships_set_updated_at`, `..._enforce_rules`, `..._audit`, `..._cascade_revocation`.
+
+### `property_memberships` — pertenencia a propiedad(es)
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid PK` | `gen_random_uuid()` |
+| `organization_id` | `uuid NOT NULL` | FK → `organizations(id)` `ON DELETE RESTRICT` |
+| `property_id` | `uuid NOT NULL` | FK compuesta `(property_id, organization_id) → properties(id, organization_id)` `ON DELETE RESTRICT` e inmutable |
+| `user_id` | `uuid NOT NULL` | FK → `user_profiles(id)` `ON DELETE RESTRICT` |
+| `status` | `text NOT NULL DEFAULT 'active'` | `active` \| `revoked` |
+| `created_at` / `updated_at` | `timestamptz NOT NULL` | |
+
+- Un usuario puede pertenecer a varias propiedades; índice único parcial `uq_property_memberships_active_user_property` (una activa por `property_id`+`user_id`).
+- Trigger de reglas exige propiedad de la organización (FK compuesta) y membresía activa de organización; revocar revoca en cascada `role_assignments` de esa propiedad/usuario y audita.
+- Triggers: `trg_property_memberships_set_updated_at`, `..._enforce_rules`, `..._audit`, `..._cascade_revocation`.
+
+### `role_assignments` — asignaciones múltiples de rol
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `uuid PK` | `gen_random_uuid()` |
+| `user_id` | `uuid NOT NULL` | FK → `user_profiles(id)` `ON DELETE RESTRICT`; objetivo activo |
+| `role_key` | `text NOT NULL` | `platform_owner` \| `organization_admin` \| `operations_admin` \| `reception` \| `department_admin` \| `operator` |
+| `scope_type` | `text NOT NULL` | `platform` \| `organization` \| `property` \| `department` |
+| `organization_id` | `uuid NULL` | FK → `organizations(id)`; `NULL` solo en `platform`; obligatorio en el resto |
+| `property_id` | `uuid NULL` | FK compuesta `(property_id, organization_id)`; obligatorio en `property`/`department`; `NULL` en `platform`/`organization` |
+| `property_department_id` | `uuid NULL` | FK compuesta `(property_department_id, property_id, organization_id)` → `property_departments(id, property_id, organization_id)`; obligatorio y único en `department` |
+| `can_manage_operators` | `boolean NOT NULL DEFAULT false` | Solo puede ser `true` en `department_admin` |
+| `can_change_priority` | `boolean NOT NULL DEFAULT false` | Solo puede ser `true` en `operator` |
+| `granted_by` | `uuid NULL` | FK → `user_profiles(id)`; `NULL` solo en `platform_owner` (bootstrap privilegiado) |
+| `created_at` | `timestamptz NOT NULL` | |
+| `revoked_at` | `timestamptz NULL` | `NULL` = activa |
+| `revoked_by` | `uuid NULL` | FK → `user_profiles(id)` |
+| `revocation_reason` | `text NULL` | ≤ 500 |
+
+- CHECK de forma/alcance: `platform_owner` solo con `scope_type = 'platform'` y todos los ámbitos `NULL`; `organization_admin`/`organization` solo con `organization_id`; `operations_admin`/`reception`/`property` con organización y propiedad; `department_admin`/`operator`/`department` con organización, propiedad y `property_department_id`, y coherencia de FKs compuestas.
+- CHECK de flags y de autoasignación (`granted_by IS NULL OR granted_by <> user_id`); CHECK de revocación (si `revoked_at IS NULL` entonces `revoked_by`/`revocation_reason` nulos; si no, `revoked_at >= created_at`).
+- Índices únicos parciales de asignación activa por usuario+rol+ámbito (permiten varias asignaciones simultáneas distintas, p. ej. `operator` en 2 departamentos y `reception` en otra propiedad); índices de apoyo por usuario/ámbito/rol.
+- No hay `DELETE` (trigger `role_assignments_no_delete`); solo `UPDATE active → revoked`. `platform_owner` solo puede insertarse con `granted_by IS NULL` desde `platform_assign_owner`/`service_role`/`postgres`; el trigger de reglas exige membresías activas y ámbitos coherentes para el resto.
+- Triggers: `trg_role_assignments_enforce_rules`, `trg_role_assignments_audit`.
+
+### `security_audit_log` — auditoría inmutable
+
+| Columna | Tipo | Notas |
+| --- | --- | --- |
+| `id` | `bigint PK` | `GENERATED ALWAYS AS IDENTITY` |
+| `occurred_at` | `timestamptz NOT NULL DEFAULT now()` | |
+| `event_type` | `text NOT NULL` | `role.assigned`, `role.revoked`, `user.status_changed`, `membership.granted`, `membership.revoked` |
+| `resource_type` | `text NOT NULL` | `role_assignment`, `user_profile`, `organization_membership`, `property_membership` |
+| `resource_id` | `uuid NULL` | Identificador del recurso afectado |
+| `actor_user_id` | `uuid NULL` | Usuario actor (`auth.uid()`/operador privilegiado) |
+| `actor_role` | `text NOT NULL` | Rol de sesión/operación (`authenticated`, `service_role`, `postgres`, `system`…) |
+| `target_user_id` | `uuid NULL` | Usuario afectado |
+| `organization_id` / `property_id` / `property_department_id` | `uuid NULL` | Alcance del evento |
+| `old_data` / `new_data` | `jsonb NULL` | Solo campos relevantes del cambio (≤ 8192 bytes); nunca contraseñas, tokens, códigos ni secretos |
+| `reason` | `text NULL` | Motivo de la operación (≤ 500) |
+
+- Append-only: triggers `trg_security_audit_log_no_update_delete` y `trg_security_audit_log_no_truncate` bloquean `UPDATE`, `DELETE` y `TRUNCATE` incluso para conexiones administrativas normales (no contra superusuario/owner).
+- Sin FKs para conservar trazabilidad histórica; lectura filtrada por RLS (`can_view_audit_log`). Escritura solo a través de `app.write_audit_log()` desde triggers/RPCs `SECURITY DEFINER`; `authenticated` no tiene DML.
+
 ## Vistas
 
 | Vista | Propósito | Columnas relevantes |
@@ -414,7 +508,7 @@ La funcionalidad completa de catálogos, disponibilidad horaria y administració
 | `property_effective_settings` | Ajustes efectivos por propiedad | `property_id`, `organization_id`, `setting_key`, `value`, `source` (`property` \| `organization` \| `system_default`). Una fila por definición y propiedad. |
 | `property_departments_effective` | Departamentos efectivos por propiedad | `id`, `organization_id`, `property_id`, `department_id`, `department_key`, `display_name`, `display_name_source` (`property` \| `department`), `description`, `description_source`, `is_enabled`, `sort_order`, `settings`. |
 
-Todas usan `security_invoker = true`: cuando la Ficha 03 conceda acceso a `authenticated`, la RLS de las tablas subyacentes se aplicará con el rol del usuario que consulta.
+Todas usan `security_invoker = true` y tienen `SELECT` para `authenticated` (F03): la RLS de las tablas subyacentes se aplica con el rol del usuario que consulta.
 
 ## Funciones
 
@@ -426,23 +520,42 @@ Todas usan `security_invoker = true`: cuando la Ficha 03 conceda acceso a `authe
 | `get_effective_setting(p_property_id uuid, p_setting_key text)` | `jsonb` | Valor efectivo con precedencia propiedad → organización → default del sistema; `NULL` si la clave no existe o la propiedad no existe. |
 | `resolve_property_catalog(p_property_id uuid, p_department_key text DEFAULT NULL)` | Tabla: `department_key`, `article_id`, `article_key`, `name`, `description`, `image_url`, `availability`, `sort_order`, `origin` (`property` \| `organization`) | Catálogo efectivo: unión de plantilla de organización (si `catalog.inherit_from_organization` es true) y catálogo local, con overrides por `article_id`; excluye artículos/catálogos inactivos y `is_active_override = false`. |
 
-Actualmente solo `service_role` tiene `EXECUTE` sobre estas funciones (ver más abajo). En la Ficha 03 se concederán a `authenticated` junto con las políticas RLS.
+Tras la Ficha 03, `authenticated` y `service_role` tienen `EXECUTE` sobre estas funciones (`anon`/`PUBLIC` no). Al ser `SECURITY INVOKER`, la RLS de las tablas subyacentes limita los resultados al tenant/ámbito del usuario.
+
+### Funciones de autorización y administración (`public`, `SECURITY DEFINER`, `search_path = ''`)
+
+La Ficha 03 añade 26 helpers de autorización (usados por RLS y RPCs, siempre desde `auth.uid()` y exigiendo perfil activo/membresía/rol no revocado), 8 RPCs de administración auditadas (`assign_role`, `revoke_role`, `list_role_assignments`, `grant_organization_membership`, `revoke_organization_membership`, `grant_property_membership`, `revoke_property_membership`, `set_user_status`) y 2 procedimientos privilegiados de `platform_owner` (`platform_assign_owner`, `platform_revoke_owner`, solo `service_role`/`postgres`). La lista completa con semántica y autoridad está en [RLS_POLICIES.md](../security/RLS_POLICIES.md#2-funciones-de-autorización) y [ROLES_AND_PERMISSIONS.md](../security/ROLES_AND_PERMISSIONS.md#32-matriz-de-autoridad-de-rpcs). Todas fijan `search_path = ''`, califican objetos y tienen `EXECUTE` revocado de `PUBLIC`/`anon`; las RPCs escriben auditoría.
 
 ### Funciones internas (`app`, esquema no expuesto)
 
-| Función | Tipo | Uso |
+| Función | Seguridad | Uso |
 | --- | --- | --- |
-| `app.set_updated_at()` | Trigger | Asigna `now()` a `NEW.updated_at` en `UPDATE`. |
-| `app.enforce_immutable_columns(variadic text[])` | Trigger | Rechaza cambios en las columnas indicadas (usada en `floors`, `rooms`, `catalogs`, `property_departments`). |
-| `app.enforce_organization_config()` | Trigger | Valida timezone IANA y locales de organización; protege consistencia de propiedades heredadas. |
-| `app.enforce_property_config()` | Trigger | Valida timezone/locales efectivos de propiedad y coherencia con la organización. |
-| `app.enforce_setting_definition_rules()` | Trigger | Inmutabilidad de `key`/`value_type`; tipo del `default_value`. |
-| `app.enforce_setting_value()` | Trigger | Valida tipo y tamaño del valor contra `setting_definitions`. |
-| `app.enforce_department_rules()` | Trigger | Inmutabilidad de `key`; protección de departamentos `is_system`. |
-| `app.enforce_article_scope_rules()` | Trigger | Inmutabilidad de ámbito/clave, coherencia de tenant y colisión de claves entre ámbitos. |
-| `app.enforce_catalog_article_rules()` | Trigger | Coherencia catálogo↔artículo (organización, departamento, ámbito) y reglas de overrides. |
+| `app.set_updated_at()` | INVOKER | Asigna `now()` a `NEW.updated_at` en `UPDATE`. |
+| `app.enforce_immutable_columns(variadic text[])` | INVOKER | Rechaza cambios en las columnas indicadas (usada en `floors`, `rooms`, `catalogs`, `property_departments`). |
+| `app.enforce_organization_config()` | INVOKER | Valida timezone IANA y locales de organización; protege consistencia de propiedades heredadas. |
+| `app.enforce_property_config()` | INVOKER | Valida timezone/locales efectivos de propiedad y coherencia con la organización. |
+| `app.enforce_setting_definition_rules()` | INVOKER | Inmutabilidad de `key`/`value_type`; tipo del `default_value`. |
+| `app.enforce_setting_value()` | INVOKER | Valida tipo y tamaño del valor contra `setting_definitions`. |
+| `app.enforce_department_rules()` | INVOKER | Inmutabilidad de `key`; protección de departamentos `is_system`. |
+| `app.enforce_article_scope_rules()` | INVOKER | Inmutabilidad de ámbito/clave, coherencia de tenant y colisión de claves entre ámbitos. |
+| `app.enforce_catalog_article_rules()` | INVOKER | Coherencia catálogo↔artículo (organización, departamento, ámbito) y reglas de overrides. |
+| `app.handle_new_auth_user()` | DEFINER | Trigger `on_auth_user_created`: alta automática de `user_profiles` desde `auth.users`. |
+| `app.write_audit_log(...)` | DEFINER | Inserción interna en `security_audit_log`; `EXECUTE` solo `service_role` (invocada por triggers definer). |
+| `app.enforce_user_profile_rules()` | DEFINER | Inmutabilidad de identidad, protección de `status`, bloqueo de `DELETE`, validación de `display_name`/locale. |
+| `app.audit_user_profile_status()` | DEFINER | Auditoría de cambios de `status` de perfil. |
+| `app.enforce_organization_membership_rules()` | DEFINER | Estados/transiciones, identidad inmutable, no `DELETE`, coherencia de usuario activo. |
+| `app.audit_organization_membership()` | DEFINER | Auditoría de alta/revocación de membresía de organización. |
+| `app.cascade_organization_membership_revocation()` | DEFINER | Revoca membresías de propiedad y asignaciones de la org/usuario al revocar la membresía de organización. |
+| `app.enforce_property_membership_rules()` | DEFINER | Coherencia propiedad↔organización, membresía de organización activa, transiciones y no `DELETE`. |
+| `app.audit_property_membership()` | DEFINER | Auditoría de alta/revocación de membresía de propiedad. |
+| `app.cascade_property_membership_revocation()` | DEFINER | Revoca asignaciones de rol de la propiedad/usuario al revocar la membresía de propiedad. |
+| `app.enforce_role_assignment_rules()` | DEFINER | Forma/alcance, flags, `platform_owner` solo con `granted_by NULL`, membresías activas, target activo, transición única a revocada, no `DELETE`. |
+| `app.audit_role_assignment()` | DEFINER | Auditoría de `role.assigned` / `role.revoked` con `old_data`/`new_data` acotados. |
+| `app.enforce_organization_update_privileges()` | DEFINER | Restringe `status`/`slug`/`id`/`created_at` de organización a `platform_owner`/`service_role`. |
+| `app.enforce_property_department_update_privileges()` | DEFINER | Impide que `department_admin` cambie `is_enabled` (reservado a quien gestiona operaciones de la propiedad). |
+| `app.prevent_audit_tampering()` | INVOKER | Bloquea `UPDATE`/`DELETE`/`TRUNCATE` sobre `security_audit_log` (append-only). |
 
-Todas fijan `search_path = ''` y califican los objetos con su esquema. No son `SECURITY DEFINER`. `authenticated` y `service_role` tienen `USAGE` sobre `app` y `EXECUTE` sobre sus funciones para que los triggers funcionen cuando se les conceda DML; `anon` no tiene acceso.
+Todas fijan `search_path = ''` y califican los objetos con su esquema. `authenticated` y `service_role` tienen `USAGE` sobre `app`; `PUBLIC`/`anon` no tienen `USAGE` ni `EXECUTE` sobre funciones de `app`. Las funciones `SECURITY DEFINER` son de propiedad de `postgres`, necesarias para evitar recursión RLS en membresías/roles y para triggers internos; su `EXECUTE` está restringido (los helpers públicos solo a `authenticated`/`service_role`; las internas de trigger no se conceden a `authenticated`). `anon` no tiene acceso.
 
 ### Triggers por tabla
 
@@ -460,6 +573,16 @@ Todas fijan `search_path = ''` y califican los objetos con su esquema. No son `S
 | `catalogs` | `trg_catalogs_set_updated_at`, `trg_catalogs_immutable_scope` |
 | `articles` | `trg_articles_set_updated_at`, `trg_articles_enforce_scope_rules` |
 | `catalog_articles` | `trg_catalog_articles_set_updated_at`, `trg_catalog_articles_enforce_rules` |
+| `organizations` (F03) | `trg_organizations_enforce_update_privileges` (protege `status`/`slug`/`id`/`created_at`) |
+| `property_departments` (F03) | `trg_property_departments_enforce_update_privileges` (protege `is_enabled` frente a `department_admin`) |
+| `user_profiles` | `trg_user_profiles_set_updated_at`, `trg_user_profiles_enforce_rules`, `trg_user_profiles_audit_status` |
+| `organization_memberships` | `trg_organization_memberships_set_updated_at`, `trg_organization_memberships_enforce_rules`, `trg_organization_memberships_audit`, `trg_organization_memberships_cascade_revocation` |
+| `property_memberships` | `trg_property_memberships_set_updated_at`, `trg_property_memberships_enforce_rules`, `trg_property_memberships_audit`, `trg_property_memberships_cascade_revocation` |
+| `role_assignments` | `trg_role_assignments_enforce_rules`, `trg_role_assignments_audit` |
+| `security_audit_log` | `trg_security_audit_log_no_update_delete`, `trg_security_audit_log_no_truncate` |
+| `auth.users` | `on_auth_user_created` (`AFTER INSERT`, crea `user_profiles`) |
+
+Total: 41 triggers en `public` + 1 en `auth.users` = 42.
 
 ## Índices y criterio
 
@@ -472,6 +595,10 @@ Todas fijan `search_path = ''` y califican los objetos con su esquema. No son `S
   - `idx_catalogs_property_tenant (property_id, organization_id) WHERE property_id IS NOT NULL` para catálogos locales; `uq_catalogs_scope_department` cubre alcance y departamento.
   - En `articles`, los índices parciales únicos cubren `(organization_id, department_id, key)` y `(property_id, department_id, key)`; se mantienen `idx_articles_organization_id` e `idx_articles_department_id` para consultas por ámbito/departamento.
   - `idx_catalog_articles_article_id` para el borrado/actualización de artículos y consultas inversas.
+- **Seguridad (F03, incluidos en los 63 índices)**:
+  - Únicos parciales activos: `uq_organization_memberships_active_user_org (organization_id, user_id) WHERE status = 'active'`, `uq_property_memberships_active_user_property (property_id, user_id) WHERE status = 'active'` y los índices parciales de `role_assignments` por asignación activa (`user_id`, `role_key`, ámbito) que permiten múltiples asignaciones simultáneas distintas.
+  - Apoyo a consultas RLS/RPC/auditoría: índices por `user_id`, `organization_id`, `property_id`, `property_department_id` en membresías, asignaciones y auditoría; `(occurred_at DESC)` en `security_audit_log`.
+  - `property_departments` añade `uq_property_departments_id_property_organization (id, property_id, organization_id)` para la FK compuesta de `role_assignments`.
 - **Evitados deliberadamente**: índices simples sobre `property_id` donde ya existe un índice compuesto que empieza por `property_id`; índices sobre columnas booleanas de baja cardinalidad (`is_active`, `is_enabled`); índices GIN sobre JSONB mientras no haya consultas definidas (se evaluarán en Ficha 05).
 
 ## Límites de JSONB
@@ -502,19 +629,23 @@ Regla: JSONB solo para configuración/extensión acotada; nunca para relaciones 
 | `catalog_articles` | Permitido (membresía) | `is_active_override = false` para ocultar un artículo heredado | No modificar el artículo compartido |
 | `property_settings`, `organization_settings` | Cascada al eliminar la propiedad/organización (son configuración, no datos operativos) | Eliminar la fila de override o cambiar valor | Configuración sin valor histórico |
 | `setting_definitions` | Bloqueado si hay settings que la usan (`RESTRICT`) | Cambiar `default_value` (manteniendo tipo) | Integridad de definiciones |
+| `user_profiles` (F03) | Bloqueado (`DELETE` no concedido y trigger); se elimina en cascada solo si se borra el usuario de `auth.users` | `status = 'disabled'` | Conservar identidad y auditoría; desactivación lógica |
+| `organization_memberships` / `property_memberships` (F03) | Bloqueado (`DELETE` no concedido y trigger); nunca se borran | `status = 'revoked'` | Historial y cascada controlada a asignaciones |
+| `role_assignments` (F03) | Bloqueado (`DELETE` no concedido y trigger) | `revoked_at`/`revoked_by`/`revocation_reason` | Historial de permisos; revocación explícita |
+| `security_audit_log` (F03) | Bloqueado (`UPDATE`/`DELETE`/`TRUNCATE` por trigger) | No aplica | Auditoría inmutable/append-only |
 
 No hay borrado en cascada destructivo sobre futuros datos históricos (`stays`, `service_requests`, `notifications`): las Fichas 04/05 deberán usar `RESTRICT`/desactivación lógica y un procedimiento explícito si se requiere purga.
 
-## RLS y privilegios (estado Ficha 02)
+## RLS y privilegios (estado Ficha 03)
 
-- RLS **habilitado** en las 12 tablas de `public` y **0 políticas**: con `anon`/`authenticated` toda lectura devuelve 0 filas y toda escritura falla o no afecta filas.
-- Sin privilegios de tabla, secuencia, función ni `CREATE` de esquema para `public`, `anon` ni `authenticated` en `public`.
-- `service_role` (solo servidor, nunca en cliente) conserva acceso a las 12 tablas, 3 vistas, secuencias y funciones de `public`, y `USAGE`/`EXECUTE` en `app`.
-- Privilegios por defecto de `postgres` en `public` revocados para `anon`/`authenticated`/`PUBLIC`, para que futuras migraciones no expongan objetos accidentalmente; `service_role` conserva sus defaults.
-- Esquema `app` sin acceso para `anon`/`PUBLIC`; `authenticated` y `service_role` tienen `USAGE` y `EXECUTE` para triggers.
-- Las vistas usan `security_invoker = true` y las funciones de negocio son `SECURITY INVOKER` con `search_path = ''`.
+- RLS **habilitado en las 17 tablas** de `public`: **54 políticas** explícitas `TO authenticated` separadas por operación (SELECT/INSERT/UPDATE/DELETE), **0** para `anon`/`PUBLIC`, **0** `USING (true)`/`WITH CHECK (true)`, sin políticas `FOR ALL`.
+- `authenticated` tiene `USAGE` en `public`, `SELECT` en todas las tablas y vistas, DML solo en tablas de negocio según RLS; `user_profiles` admite `SELECT` acotado y `UPDATE` propio/plataforma con trigger de protección (sin `INSERT`/`DELETE`). `organization_memberships`, `property_memberships`, `role_assignments` y `security_audit_log` son **solo SELECT** para `authenticated`: las escrituras se hacen únicamente mediante RPCs `SECURITY DEFINER` auditadas.
+- `anon`/`PUBLIC` sin `USAGE` en `public`/`app`, sin privilegios de tabla/vista/secuencia/función ni políticas (preparación de huéspedes sin exposición de datos internos).
+- `service_role` (solo servidor, nunca en cliente) conserva acceso administrativo a las 17 tablas, 3 vistas y funciones de `public`, y `USAGE`/`EXECUTE` en `app`; `platform_assign_owner`/`platform_revoke_owner` y `app.write_audit_log` solo están concedidas a `service_role`/`postgres`.
+- Funciones de autorización y RPCs son `SECURITY DEFINER` con `search_path = ''`, identidad desde `auth.uid()`, perfil activo + membresía + asignación no revocada; se revocó `EXECUTE` de `PUBLIC`/`anon` en funciones de `public` (incluidas funciones `app` de triggers, que PostgreSQL concede a `PUBLIC` por defecto al crearlas).
+- Vistas `security_invoker = true`; funciones de negocio `SECURITY INVOKER` con `EXECUTE` para `authenticated`; privilegios por defecto de `postgres` en `public` siguen revocados para `anon`/`authenticated`/`PUBLIC`.
 
-Detalle de diseño de acceso, determinación de organización/propiedad y rol de plataforma para la Ficha 03 en [MULTI_TENANCY.md](../architecture/MULTI_TENANCY.md) y [SECURITY_PRINCIPLES.md](../security/SECURITY_PRINCIPLES.md).
+Detalle completo de las 54 políticas, helpers y privilegios en [RLS_POLICIES.md](../security/RLS_POLICIES.md) y [SECURITY_PRINCIPLES.md](../security/SECURITY_PRINCIPLES.md).
 
 ## Relación con el prototipo (resumen)
 
@@ -524,6 +655,6 @@ El prototipo de la Ficha 01 sigue usando sus mocks en `src/mocks/` y **no se con
 - `LocalizedText` mock ↔ `text` por fila en SQL; la localización por idioma llega en ficha posterior.
 - Catálogos mock con artículos duplicados por propiedad ↔ SQL con artículo compartido/propio + `catalog_articles` con overrides.
 - El seed local crea *Hotel Curitiba Demo* (`101`–`303`); el mock usa *Aurora Boutique Hotel* (`108`…`412`). Ambos coexisten sin conexión.
-- No hay tablas SQL todavía para usuarios/staff, membresías, estancias, solicitudes ni notificaciones (Fichas 03+).
+- La Ficha 03 añadió identidades de staff (`user_profiles`), membresías y asignaciones de rol (`role_assignments`) más auditoría; la demo no las consulta. No hay tablas todavía para estancias, solicitudes ni notificaciones (Ficha 04+).
 
 Ver también [RELATIONSHIPS.md](RELATIONSHIPS.md) y [MIGRATIONS.md](MIGRATIONS.md).

@@ -1,9 +1,10 @@
 # Visión de arquitectura
 
-Documento de referencia para entender cómo están construidas las Fichas 01 y 02 de **Hotel Requests**: una base técnica y un prototipo visual de solicitudes de huéspedes para hoteles, con datos mock locales y sin backend real conectado a la app.
+Documento de referencia para entender cómo están construidas las Fichas 01, 02 y 03 de **Hotel Requests**: una base técnica y un prototipo visual de solicitudes de huéspedes para hoteles, con datos mock locales, capa de datos PostgreSQL/Supabase local y seguridad de staff, sin backend conectado a la demo.
 
 - **Ficha 01**: aplicación Next.js con tres experiencias (huésped, departamento, recepción) sobre mocks y `localStorage`.
-- **Ficha 02**: primera versión completa del modelo de datos PostgreSQL/Supabase multi-tenant (migraciones SQL locales, seed de desarrollo, pruebas pgTAP, ERD y documentación). La app sigue usando mocks y **no** se conecta a la base; no hay proyecto remoto ni RLS de acceso todavía.
+- **Ficha 02**: modelo de datos PostgreSQL/Supabase multi-tenant (migraciones SQL locales, seed de desarrollo, pruebas pgTAP, ERD y documentación).
+- **Ficha 03**: autenticación de staff con Supabase Auth (utilidades, sesión en cookies y proxy del prefijo reservado `/app`), RBAC relacional (perfiles, membresías, asignaciones múltiples, 6 roles), helpers de autorización `SECURITY DEFINER`, RPCs auditadas, 54 políticas RLS explícitas y auditoría append-only. La demo sigue usando mocks y **no** se conecta a la base; no hay proyecto remoto ni UI de login/panel todavía.
 
 El objetivo estructural es que **las pantallas dependan de contratos de dominio, no de los mocks**. La demo inyecta implementaciones mock; una ficha futura podrá inyectar implementaciones Supabase sin reescribir la UI.
 
@@ -12,7 +13,7 @@ El objetivo estructural es que **las pantallas dependan de contratos de dominio,
 1. **Dominio primero**: tipos, invariantes y reglas viven en `src/modules/*` y `src/lib/validations`. Los componentes no conocen `localStorage` ni importan arrays mock.
 2. **Repositorios como frontera**: toda lectura/escritura pasa por `Repositories` (`src/lib/repositories/types.ts`). Cambiar de mock a Supabase es cambiar la fábrica en `AppProviders`.
 3. **Todo lo que se ve está tipado**: el dominio usa `LocalizedText` y la UI usa claves de diccionario; no hay texto visible hardcodeado en componentes.
-4. **Límites explícitos**: la app de la Ficha 01 sigue sin backend conectado, autenticación, RLS de acceso, Web Push ni proveedores externos; lo que parece sesión es estado del navegador. La Ficha 02 añade solo una capa SQL local (migraciones, seed y tests) sin integrarla aún con el frontend. La RLS actual es restrictiva (0 políticas) hasta la Ficha 03.
+4. **Límites explícitos**: la demo de la Ficha 01 sigue sin backend conectado, autenticación real de usuario, Web Push ni proveedores externos; lo que parece sesión demo es estado del navegador. Las Fichas 02 y 03 añaden una capa SQL local y utilidades de auth/datos/autorización para el futuro panel `/app`, pero **la UI demo (/demo/*) no las importa ni consulta la base**. La autorización efectiva vive en RLS/RPCs de PostgreSQL, no en ocultar botones.
 5. **Abstracciones finas**: sin librerías de estado, i18n ni ORM. React, TypeScript y el navegador son suficientes para el alcance actual y no hipotecan la migración futura.
 
 ## Capas
@@ -37,17 +38,20 @@ El objetivo estructural es que **las pantallas dependan de contratos de dominio,
 
 Regla de dependencias: `app → components → modules → lib`; `mocks` implementa los contratos de `lib`/`modules` y solo lo importa `components/shared/app-providers.tsx` (y los propios mocks entre sí). Los componentes nunca importan `src/mocks`.
 
-La capa de datos de la Ficha 02 vive **fuera** del árbol de la app, en `supabase/` (migraciones, seed y tests), y no es importada ni consultada por `src/`:
+La capa de datos y seguridad de las Fichas 02–03 vive en `supabase/` (migraciones, seed y tests) y no es importada ni consultada por la demo `/demo/*`. La Ficha 03 añade además utilidades aisladas en `src/lib/auth`, `src/lib/data`, `src/lib/authorization` y `src/lib/navigation`, más `src/proxy.ts` para el prefijo reservado `/app`:
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
-│ supabase/migrations/   Esquema SQL versionado (12 tablas, triggers,  │
-│                        vistas, funciones, RLS restrictiva)           │
+│ supabase/migrations/   10 migraciones SQL versionadas: 12 tablas de  │
+│                        negocio + 5 de seguridad, 54 políticas RLS,   │
+│                        helpers/RPCs y auditoría                      │
+├──────────────────────────────────────────────────────────────────────┤
+│ supabase/config.jsonc  Configuración local de Supabase CLI y Auth    │
 ├──────────────────────────────────────────────────────────────────────┤
 │ supabase/seed.sql      Datos demo de desarrollo local (idempotente)   │
 ├──────────────────────────────────────────────────────────────────────┤
-│ supabase/tests/        Pruebas pgTAP (aislamiento, herencia, RLS,    │
-│                        seed)                                          │
+│ supabase/tests/        8 archivos pgTAP (593 aserciones): esquema,   │
+│                        herencia, catálogos, seguridad, aislamiento   │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -108,27 +112,33 @@ Todas las mutaciones son `async` aunque el mock resuelva de inmediato: así la U
 
 Esta persistencia es **comodidad de demostración**, no persistencia real. Ver [MULTI_TENANCY.md](MULTI_TENANCY.md) y [SECURITY_PRINCIPLES.md](../security/SECURITY_PRINCIPLES.md).
 
-## Capa de datos (Ficha 02)
+## Capa de datos y seguridad (Fichas 02–03)
 
-La Ficha 02 entrega el primer modelo de datos relacional completo en **PostgreSQL 17 / Supabase local**, sin conectar la UI y sin tocar los mocks de la Ficha 01:
+Las Fichas 02 y 03 entregan el modelo de datos relacional y la seguridad de staff en **PostgreSQL 17 / Supabase local**, sin conectar la UI demo y sin tocar los mocks de la Ficha 01:
 
 | Pieza | Ubicación | Contenido |
 | --- | --- | --- |
-| Migraciones | `supabase/migrations/20261229100000…100600` | Esquema `app` interno (helpers y triggers), `organizations`/`properties`, configuración heredable, `departments`/`property_departments`, `floors`/`rooms`, `catalogs`/`articles`/`catalog_articles`, RLS restrictiva y privilegios |
-| Seed local | `supabase/seed.sql` | *Hotel Requests Demo* / *Hotel Curitiba Demo*, 3 pisos, 9 habitaciones, 3 departamentos base y 2 definiciones de catálogo; solo desarrollo, idempotente |
-| Pruebas SQL | `supabase/tests/database/01…05*.sql` | 191 aserciones pgTAP: esquema y constraints, herencia de settings, catálogos, RLS/privilegios y seed |
-| Documentación | `docs/database/SCHEMA.md`, `RELATIONSHIPS.md`, `MIGRATIONS.md` | ERD, tablas, constraints, índices, triggers, herencia, borrado, comandos locales |
+| Migraciones F02 | `supabase/migrations/20261229100000…100600` | Esquema `app` interno (helpers y triggers), `organizations`/`properties`, configuración heredable, `departments`/`property_departments`, `floors`/`rooms`, `catalogs`/`articles`/`catalog_articles` |
+| Migraciones F03 | `supabase/migrations/20261230100000…100200` | `user_profiles`, `organization_memberships`, `property_memberships`, `role_assignments`, `security_audit_log`; helpers de autorización y RPCs auditadas; 54 políticas RLS y privilegios explícitos |
+| Auth/config local | `supabase/config.jsonc`, `src/lib/auth/*`, `src/proxy.ts` | Supabase Auth email+contraseña (confirmación, recuperación, cierre, refresco), cookies SSR, protección fail-closed de `/app`; **sin páginas `/login` ni `/app` todavía** |
+| Datos/autorización frontend | `src/lib/data/*`, `src/lib/authorization/*`, `src/lib/navigation/*` | DTOs Zod y consultas RLS, contexto de autorización, capabilities puras y navegación tipada para el futuro panel |
+| Seed local | `supabase/seed.sql` | *Hotel Requests Demo* / *Hotel Curitiba Demo*, 3 pisos, 9 habitaciones, 3 departamentos base y 2 definiciones de catálogo; solo desarrollo, idempotente; sin usuarios/membresías |
+| Pruebas SQL | `supabase/tests/database/01…08*.sql` | **8 archivos, 593 aserciones pgTAP**: esquema/constraints, herencia, catálogos, RLS/privilegios, seed, modelo de seguridad, RPCs/escalamiento/desactivación y aislamiento real con identidades autenticadas simuladas |
+| Documentación | `docs/database/*`, `docs/security/*` | ERD, tablas, constraints, triggers, herencia, borrado, comandos locales, autenticación, roles/permisos, 54 políticas RLS y principios de seguridad |
 
-Principios aplicados en la capa de datos:
+Principios aplicados en la capa de datos y seguridad:
 
-- **Tenant raíz = `organizations`**; aislamiento operativo por `properties`. Las tablas hijas llevan `organization_id` y FKs compuestas que impiden cruzar organización/propiedad (p. ej. una habitación no puede apuntar a un piso de otra propiedad).
-- **PK `uuid`**, columnas de alcance inmutables, `UNIQUE` por ámbito, `CHECK` de formato/rango, `updated_at` por trigger y JSONB acotado solo para extensión.
+- **Tenant raíz = `organizations`**; aislamiento operativo por `properties` y por `property_departments`. Las tablas hijas llevan `organization_id` y FKs compuestas que impiden cruzar organización/propiedad/departamento.
+- **PK `uuid`**, columnas de alcance inmutables, `UNIQUE` por ámbito, `CHECK` de formato/rango, `updated_at` por trigger y JSONB acotado solo para extensión (nunca para permisos).
 - **Herencia sin copia**: configuración de propiedad (`NULL` = heredar), `setting_definitions` → `organization_settings` → `property_settings` (precedencia propiedad > organización > default del sistema), y catálogos con artículos compartidos/propiedad + `catalog_articles` (overrides locales) resueltos por `resolve_property_catalog()`.
-- **Borrado seguro**: `RESTRICT` y desactivación lógica (`status`, `is_active`, `is_enabled`) en lugar de cascadas destructivas; solo se eliminan en cascada configuración y membresías de catálogo.
-- **RLS restrictiva**: 12 tablas con RLS y **cero políticas**; sin privilegios para `public`/`anon`/`authenticated`; solo `service_role` (servidor) tiene acceso. La Ficha 03 añadirá membresías, roles y políticas; el diseño está en [MULTI_TENANCY.md](MULTI_TENANCY.md).
+- **Borrado seguro**: `RESTRICT` y desactivación lógica (`status`, `is_active`, `is_enabled`) en lugar de cascadas destructivas; solo se eliminan en cascada configuración y membresías de catálogo. Membresías, roles y auditoría no se borran: se revocan/desactivan o son append-only.
+- **Identidad y RBAC**: `user_profiles` 1:1 con `auth.users` (sin credenciales); `organization_memberships` y `property_memberships` con una activa por ámbito; `role_assignments` con 6 roles, 4 alcances, flags explícitos y múltiples asignaciones simultáneas; `platform_owner` global solo por procedimiento privilegiado `service_role`/`postgres` auditado.
+- **Autorización en PostgreSQL**: helpers `SECURITY DEFINER` con `search_path = ''` desde `auth.uid()` (perfil activo + membresía + rol no revocado + ámbito coherente); RPCs auditadas para asignar/revocar roles y membresías y cambiar estado de usuario; sin escritura directa de `authenticated` en tablas de seguridad.
+- **RLS efectiva**: 17 tablas con RLS y **54 políticas** explícitas SELECT/INSERT/UPDATE/DELETE solo para `authenticated`, sin `USING (true)`/`WITH CHECK (true)` ni acceso `anon`/`PUBLIC`; auditoría append-only. `service_role` solo servidor.
+- **Separación de capas frontend**: auth (sesión) ≠ autorización (helpers UX) ≠ navegación ≠ datos; la demo no importa Supabase y ocultar UI no es seguridad.
 - **Prototipo intacto**: el mock conserva `housekeeping` y `LocalizedText`; la base usa `governance` y `text` por fila. El mapeo y las diferencias están documentados en [MULTI_TENANCY.md](MULTI_TENANCY.md#relación-con-el-prototipo-mock-vs-base-de-datos).
 
-Detalle del modelo en [docs/database/SCHEMA.md](../database/SCHEMA.md), relaciones/herencia en [RELATIONSHIPS.md](../database/RELATIONSHIPS.md) y flujo local en [MIGRATIONS.md](../database/MIGRATIONS.md).
+Detalle del modelo en [docs/database/SCHEMA.md](../database/SCHEMA.md), relaciones/herencia en [RELATIONSHIPS.md](../database/RELATIONSHIPS.md), flujo local en [MIGRATIONS.md](../database/MIGRATIONS.md), autenticación en [AUTHENTICATION.md](../security/AUTHENTICATION.md), roles/permisos en [ROLES_AND_PERMISSIONS.md](../security/ROLES_AND_PERMISSIONS.md) y políticas en [RLS_POLICIES.md](../security/RLS_POLICIES.md).
 
 ## Renderizado y estado
 
@@ -157,15 +167,15 @@ Detalle del modelo en [docs/database/SCHEMA.md](../database/SCHEMA.md), relacion
 - `src/app/layout.tsx` declara `manifest`, iconos, `appleWebApp` y `themeColor`.
 - **No hay service worker, caché offline ni Web Push.** La app es instalable como PWA básica, pero requiere red. Ver [DECISIONS.md](DECISIONS.md#adr-008-pwa-instalable-sin-service-worker-ni-web-push).
 
-## Camino a Supabase (Fichas 03+)
+## Camino a Supabase (Fichas 04+)
 
-La Ficha 02 ya dejó creados y probados en local el esquema, las restricciones, los índices y la resolución de herencia (ver [SCHEMA.md](../database/SCHEMA.md)). La integración prevista no requiere reescribir pantallas:
+Las Fichas 02 y 03 ya dejaron creados y probados en local el esquema, las restricciones, la resolución de herencia, la seguridad de staff (Auth utilidades, RBAC, RLS y auditoría) y las utilidades de datos/autorización/navegación (ver [SCHEMA.md](../database/SCHEMA.md) y [docs/security/](../security/SECURITY_PRINCIPLES.md)). La integración prevista no requiere reescribir pantallas:
 
-1. **Ficha 03**: añadir autenticación, `memberships` (usuario ↔ organización/propiedad/rol/departamento), `platform_owners` y políticas RLS por tabla; conceder privilegios explícitos a `authenticated` y revisar triggers/helpers. Añadir cliente Supabase y variables `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` (nunca `service_role` en frontend) cuando corresponda conectar la app.
-2. **Ficha 04**: añadir estancias (`stays`), solicitudes (`service_requests`/items con snapshot) y notificaciones/lecturas por usuario con RLS y validaciones de transición en base de datos.
-3. Implementar `Repositories` con consultas filtradas por el tenant del usuario; `subscribe` se respalda con caché invalidada tras cada mutación y, opcionalmente, Realtime.
-4. Mantener las firmas de `ServiceRequestRepository`, `NotificationRepository` y `HotelRepository`; sustituir `createDemoRepositories()` en `AppProviders`.
-5. Resolver la sesión real (huésped por enlace/QR/código y staff autenticado) y retirar el marco DEMO y el reset local.
-6. Añadir Web Push en una ficha posterior (ver [NOTIFICATIONS.md](../notifications/NOTIFICATIONS.md)).
+1. **Ficha 04**: añadir estancias (`stays`), check-in/check-out, códigos de acceso, solicitudes (`service_requests`/items con snapshot), estados/notas internas, notificaciones/lecturas por usuario y autenticación de huésped separada (identidad anónima/estancia, RLS propia, revocación en checkout) con validaciones de transición en base de datos.
+2. Implementar la **UI de autenticación y panel `/app`** usando las utilidades de `src/lib/auth/*` (login, registro, confirmación, recuperación, cambio de contraseña, cierre, estados de sesión) y la navegación/autorización por capabilities, recordando que la autorización real sigue en PostgreSQL.
+3. Implementar `Repositories` con consultas filtradas por el tenant del usuario; `subscribe` se respalda con caché invalidada tras cada mutación y, opcionalmente, Realtime. Mantener las firmas de `ServiceRequestRepository`, `NotificationRepository` y `HotelRepository`; sustituir `createDemoRepositories()` en `AppProviders`.
+4. Retirar el marco DEMO y el reset local en la ruta de producto, manteniendo `/demo/*` como escaparate si se decide conservarlo.
+5. Añadir Web Push en una ficha posterior (ver [NOTIFICATIONS.md](../notifications/NOTIFICATIONS.md)).
+6. Antes de producción: proyecto Supabase real, SMTP/plantillas de email, deshabilitar auto-registro, MFA/SSO para administradores, gestión de secretos (nunca `service_role` en cliente), cabeceras de seguridad, retención/purga y monitoreo.
 
-Las decisiones y preguntas abiertas están en [DECISIONS.md](DECISIONS.md). El modelo multi-tenant y el diseño de RLS están en [MULTI_TENANCY.md](MULTI_TENANCY.md).
+Las decisiones y preguntas abiertas están en [DECISIONS.md](DECISIONS.md). El modelo multi-tenant y la seguridad implementada están en [MULTI_TENANCY.md](MULTI_TENANCY.md).

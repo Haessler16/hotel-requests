@@ -1,147 +1,141 @@
 # Principios de seguridad
 
-Este documento separa tres capas que no deben confundirse:
+Este documento separa capas que no deben confundirse:
 
-1. **Ficha 01 — prototipo**: aplicación Next.js sin backend conectado, datos mock y persistencia del navegador.
-2. **Ficha 02 — capa de datos local**: esquema PostgreSQL/Supabase con RLS restrictiva (0 políticas), privilegios revocados, integridad multi-tenant y seed solo de desarrollo. **No hay acceso de usuarios reales todavía.**
-3. **Fichas 03+ — integración real**: autenticación, membresías/roles, políticas RLS efectivas, RPC/Edge Functions y operación en producción. Es un checklist a cumplir, no una descripción de lo ya implementado.
+1. **Ficha 01 — prototipo demo**: aplicación Next.js con datos mock y persistencia del navegador. **No es un producto seguro para producción** y no pretende serlo.
+2. **Ficha 02 — capa de datos local**: esquema PostgreSQL/Supabase multi-tenant con integridad estructural, migraciones, seed de desarrollo y pruebas pgTAP.
+3. **Ficha 03 — autenticación, RBAC, RLS y auditoría**: Supabase Auth (staff, email+contraseña), identidades/membresías/asignaciones relacionales, helpers de autorización, RPCs auditadas, 54 políticas RLS y auditoría append-only. **Implementado en PostgreSQL local y utilidades de frontend**; sigue sin haber proyecto remoto, producción ni conexión de la demo a Supabase.
+4. **Fichas 04+**: estancias/check-in/check-out, solicitudes, notificaciones/Web Push, UI de auth/panel `/app`, integración del prototipo, operación en producción. Pendiente.
+
+Documentos de detalle de F03: [AUTHENTICATION.md](AUTHENTICATION.md), [ROLES_AND_PERMISSIONS.md](ROLES_AND_PERMISSIONS.md), [RLS_POLICIES.md](RLS_POLICIES.md).
 
 ## 1. Alcance real de la demo (Ficha 01)
 
-La Ficha 01 **no es un producto seguro para producción** y no pretende serlo. Es una demostración local:
+La demo **no es un producto seguro para producción**:
 
-- **No hay backend conectado, autenticación ni autorización en la app.** Todos los datos son ficticios y viven en memoria y `localStorage`. (La Ficha 02 añade una base SQL local, pero la app **no** la consulta.)
-- **Las rutas `/demo/*` no son un control de seguridad.** Cualquiera que abra la URL puede navegar a `/demo/department` o `/demo/reception`, cambiar de departamento, avanzar estados, leer y marcar notificaciones y restablecer los datos. No hay login que saltarse porque no hay login.
-- **Los “usuarios” demo no son sesiones.** `DemoUser` (`user-guest`, `user-reception`, `user-housekeeping`…) solo aporta contexto visual; no autentican ni autorizan.
-- **La persistencia es del navegador.** `localStorage["hotel-requests:demo:v1"]` y `localStorage["hotel-requests:locale"]` son legibles y editables por cualquiera con acceso a ese navegador/perfil. No guardar datos reales de huéspedes en la demo. La persistencia puede perderse al limpiar el almacenamiento o cambiar de dispositivo.
-- **No hay sincronización ni multiusuario real.** Salvo el idioma (evento `storage`), dos pestañas mantienen estados independientes; el reset de una no afecta a la otra.
+- **No hay backend conectado, autenticación ni autorización en la app demo.** Los datos son ficticios y viven en memoria y `localStorage`. La capa SQL local de F02/F03 **no** alimenta la UI.
+- **Las rutas `/demo/*` no son un control de seguridad.** Cualquiera que abra la URL puede navegar a `/demo/department` o `/demo/reception`, cambiar de departamento, avanzar estados, leer/marcar notificaciones y restablecer datos. No hay login que saltarse porque la demo no tiene login.
+- **Los “usuarios” demo no son sesiones.** `DemoUser` (`user-guest`, `user-reception`, `user-housekeeping`…) solo aporta contexto visual.
+- **La persistencia es del navegador.** `localStorage["hotel-requests:demo:v1"]` y `localStorage["hotel-requests:locale"]` son editables por cualquiera con acceso a ese navegador/perfil. No guardar datos reales de huéspedes en la demo.
+- **No hay sincronización multiusuario real.** Salvo el idioma (evento `storage`), dos pestañas mantienen estados independientes.
 
-Estas limitaciones están visibles en la UI (indicador **DEMO**, texto en el centro de notificaciones y diálogo de reset) y en el README.
+Estas limitaciones están visibles en la UI (indicador **DEMO**, textos del centro de notificaciones y diálogo de reset) y en el README.
 
 ## 2. Controles presentes en el prototipo (Ficha 01)
 
-Aunque el prototipo no es un sistema de seguridad, sí aplica higiene básica que debe conservarse:
+| Control | Implementación |
+| --- | --- |
+| Sin secretos en el repositorio | No hay `.env`, tokens, claves ni credenciales. `.env.example` solo documenta variables públicas comentadas. `.gitignore` excluye `.env`/`.env*.local`; `supabase/.gitignore` excluye `.env.keys`, `.env.local`, `.env.*.local`, `.branches` y `.temp`. |
+| Sin `service_role` en frontend | `src/` no contiene ninguna clave privilegiada. `src/lib/auth/config.ts` rechaza incluso una `NEXT_PUBLIC_SUPABASE_ANON_KEY` cuyo JWT tenga rol `service_role`. `service_role` solo aparece como nombre de rol en SQL/tests/docs o como variable de servidor documentada. |
+| Sin proveedores externos en la demo | La demo y `/` no llaman a APIs externas; iconos, fuentes e imágenes son locales o generados en build (`next/font/google`). Las únicas dependencias nuevas de F03 (`@supabase/supabase-js`, `@supabase/ssr`) se usan solo en el módulo de auth/panel, no en la demo. |
+| Sin HTML crudo | React escapa por defecto; no se usa `dangerouslySetInnerHTML`. |
+| Validación de entrada | `createServiceRequestSchema` (Zod) valida forma, nota (≤ 280), cantidades (1–20) y líneas (1–30). `DemoStore` añade reglas de dominio. En F03, las utilidades de auth validan email/contraseña y los DTOs de seguridad se validan con Zod. |
+| Validación de estado | `DemoStore.updateStatus` solo acepta la transición siguiente; otro valor lanza `RepositoryError("INVALID_STATUS_TRANSITION")`. |
+| Validación de datos persistidos | `isPersistedState` comprueba versión, forma y enums al leer `localStorage`; datos corruptos o de otra versión se descartan. |
+| Errores sin detalle interno | `RepositoryError` usa códigos; la UI traduce. `mapAuthError` y `SecurityDataError` devuelven códigos/mensajes seguros sin tokens ni detalles de PostgREST. |
+| Resiliencia | Si `localStorage` falla, la demo sigue en memoria. El reset está confirmado por diálogo. |
+
+## 3. Controles de la capa de datos (Fichas 02 y 03)
+
+### 3.1 Integridad multi-tenant e invariantes (Ficha 02)
 
 | Control | Implementación |
 | --- | --- |
-| Sin secretos en el repositorio | No hay `.env`, tokens, claves ni credenciales. `.env.example` es solo documentación comentada. `.gitignore` excluye `.env` y `.env*.local` (no `.env.example`); `supabase/.gitignore` excluye `.env.keys`, `.env.local`, `.env.*.local`, `.branches` y `.temp`. |
-| Sin `service_role` en frontend | No existe integración con Supabase ni clave privilegiada alguna en `src/`. La advertencia queda documentada en `.env.example` y en este documento. `service_role` solo aparece como nombre de rol en migraciones/tests/documentación, sin credencial. |
-| Sin proveedores externos | No hay llamadas a APIs de terceros en runtime desde el código de la app; iconos, fuentes e imágenes son locales o generados en build (`next/font/google`). |
-| Sin HTML crudo | React escapa por defecto; no se usa `dangerouslySetInnerHTML`. |
-| Validación de entrada | `createServiceRequestSchema` (Zod) valida forma, longitud de nota (≤ 280), cantidad por línea (1–20) y número de líneas (1–30). `DemoStore` añade reglas de dominio: habitación/usuario existentes, departamento activo y habilitado, artículo activo del catálogo efectivo y suma de cantidades ≤ 20 por artículo. |
-| Validación de estado | `DemoStore.updateStatus` solo acepta la transición siguiente; cualquier otro valor lanza `RepositoryError("INVALID_STATUS_TRANSITION")`. |
-| Validación de datos persistidos | `isPersistedState` comprueba versión, forma y enums al leer `localStorage`; datos corruptos o de otra versión se descartan y se usa el seed. |
-| Errores sin detalle interno | `RepositoryError` usa códigos técnicos; la UI traduce el error según contexto en lugar de mostrar mensajes internos. |
-| Resiliencia | Si `localStorage` falla (lleno, bloqueado, modo privado), la demo sigue en memoria. El reset está confirmado por diálogo para evitar pérdidas accidentales. |
-| Dependencias acotadas | Stack mínimo y versionado con lockfile; sin librerías de terceros para estado, i18n, fechas o UI pesada. |
+| Tenant raíz y aislamiento | `organizations` → `properties`; `organization_id` + FKs compuestas `(property_id, organization_id)` y `(floor_id, property_id, organization_id)`; triggers de inmutabilidad de columnas de alcance y unicidad por ámbito. |
+| Configuración heredable | `NULL` = heredar; precedencia propiedad > organización > default; triggers validan timezone/locales/tipos y límites JSONB. |
+| Catálogos sin contaminación | Artículos compartidos/propios, catálogo de org/local, overrides solo en catálogo local, coherencia organización/departamento/ámbito, resolución por `article_id`. |
+| Departamentos | Claves estables e inmutables (`governance`, `maintenance`, `room_service`, extensibles); `is_system` protegido; habilitación independiente por propiedad. |
+| Borrado seguro | `RESTRICT` en datos operativos; cascada solo en settings y `catalog_articles`; desactivación lógica; seed local idempotente y no apto para producción. |
+| RLS habilitada | 17 tablas de `public` con RLS (12 de negocio F02 + 5 de seguridad F03). |
 
-### Revisión de secretos y entorno (Fichas 01 y 02)
-
-- `git ls-files`/búsqueda en el repo: sin archivos `.env`, `*.pem`, claves `sk_`, claves de API, tokens, URLs de webhooks ni proyectos Supabase remotos.
-- `process.env` no se usa en `src/`; no hay variables obligatorias ni opcionales activas.
-- No hay `fetch` a servicios externos en `src/`; las peticiones de red son las propias de Next.js para servir la app y el manifest.
-- En `supabase/`: solo configuración local (`config.jsonc` con `project_id: "hotel_request"` y puertos por defecto), migraciones, seed y tests. No hay `supabase link`, ni `project-ref` remoto, ni claves `anon`/`service_role`/JWT. La cadena `service_role` aparece únicamente como nombre de rol de PostgreSQL en SQL/docs/tests.
-- La conexión local `127.0.0.1:54322` con usuario `postgres` y contraseña por defecto de Supabase CLI es **solo de desarrollo**; no debe confundirse con credenciales de producción.
-- `supabase/.temp/` y `supabase/.branches/` están ignorados por git; no contienen secretos (solo metadatos de la CLI).
-- Los datos demo son ficticios (nombres de huéspedes y personal inventados, habitaciones y marcas de ejemplo). El seed local *Hotel Curitiba Demo* también es ficticio y no debe usarse en producción.
-
-## 3. Controles de la capa de datos (Ficha 02)
-
-La Ficha 02 **no abre acceso a usuarios finales**. Su postura es de denegación por defecto y de integridad estructural:
+### 3.2 Identidad, membresías y roles (Ficha 03)
 
 | Control | Implementación | Verificación |
 | --- | --- | --- |
-| RLS habilitada en todas las tablas | `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` en las 12 tablas de `public` | `04_rls_and_privileges.sql` |
-| Cero políticas (deny-by-default) | No se creó ninguna política; con `anon`/`authenticated` toda lectura devuelve 0 filas y toda escritura falla o no afecta filas | Test de RLS con grant temporal: SELECT 0 filas, INSERT rechazado, UPDATE 0 filas |
-| Sin privilegios para roles de cliente | `REVOKE ALL` de tablas, secuencias, funciones y `CREATE` de `public` para `PUBLIC`/`anon`/`authenticated` | Consulta de grants + test |
-| Privilegios por defecto revocados | `ALTER DEFAULT PRIVILEGES IN SCHEMA public` revoca tablas/secuencias/funciones para `anon`/`authenticated` (y funciones para `PUBLIC`) en objetos futuros de `postgres`; `service_role` conserva los suyos | Introspección de `pg_default_acl` en la validación |
-| `service_role` solo servidor | Es el único rol con acceso a tablas/vistas/funciones de `public`; nunca se expone en cliente | `04_rls_and_privileges.sql` |
-| Esquema interno separado | Helpers y triggers en `app`, no expuesto en la API (`public`/`graphql_public`); `anon` sin acceso; `authenticated`/`service_role` solo `USAGE`/`EXECUTE` para triggers | `04_rls_and_privileges.sql` |
-| Vistas y funciones con contexto del invocador | Vistas con `security_invoker = true`; funciones de negocio `SECURITY INVOKER` con `search_path = ''`; helpers `app` con `search_path = ''` y sin `SECURITY DEFINER` | `04_rls_and_privileges.sql` |
-| Integridad multi-tenant | `organization_id` + FKs compuestas `(property_id, organization_id)` y `(floor_id, property_id, organization_id)`, unicidad por ámbito y triggers de inmutabilidad de columnas de alcance | `01_schema_and_constraints.sql`, `03_catalogs_and_articles.sql` |
-| Validación de datos | `CHECK` de formato/rango, tipos de setting contra definición, límites de JSONB (≤ 2048/4096 bytes), triggers de coherencia de locales/timezone y de claves de catálogo | Tests 01–03 |
-| Catálogos sin contaminación cruzada | Overrides solo en catálogo de propiedad; artículo de otra organización/propiedad/departamento rechazado; resolución por `article_id` con `is_active_override` | `03_catalogs_and_articles.sql` |
-| Borrado seguro | `RESTRICT` en datos operativos; cascada solo en configuración (`organization_settings`, `property_settings`) y membresías (`catalog_articles`); departamentos `is_system` protegidos | `01_schema_and_constraints.sql`, `03_catalogs_and_articles.sql` |
-| Seed aislado de producción | `supabase/seed.sql` solo se ejecuta en `supabase db reset` local; idempotente; documentado como no apto para producción | `05_seed_verification.sql`, idempotencia manual |
-| Sin proyecto remoto | No hay `supabase link`, `db push` ni `--remote`; todo se probó en `127.0.0.1:54322` | Configuración y comandos ejecutados |
+| Perfil 1:1 con Auth | `user_profiles.id → auth.users.id`; trigger `on_auth_user_created` crea perfil activo; backfill; sin contraseñas/tokens/secretos | 06 |
+| Protección de perfil | Trigger bloquea `DELETE`, cambio de `id`/`created_at` y cambio de `status` no privilegiado; `UPDATE` directo no puede auto-otorgarse estado; solo `platform_owner`/`service_role` cambian estado y se audita | 06, 07 |
+| Membresías relacionales | `organization_memberships` (una activa por usuario+org) y `property_memberships` (varias propiedades; FK compuesta org/propiedad; requiere org activa) | 06, 07, 08 |
+| Roles relacionales | `role_assignments` con 6 roles, 4 alcances, CHECK de forma/ámbito, flags explícitos, `granted_by`, revocación con historial; sin JSONB de permisos ni rol único | 06, 07 |
+| Asignaciones múltiples | Varias filas activas por usuario en organizaciones/propiedades/departamentos distintos; índices únicos parciales solo impiden duplicado exacto | 07, 08 |
+| `platform_owner` global | Alcance `platform` sin IDs de tenant; no asignable por `assign_role`/formulario normal; solo `platform_assign_owner`/`platform_revoke_owner` (`service_role`/`postgres`); protección del último owner | 06, 07 |
+| Escalamiento bloqueado | Autoasignación, auto-revocación, auto-membresía y autoestado bloqueados; matriz de autoridad por rol; `department_admin` solo `operator` de su departamento con `can_manage_operators`; nadie asigna `platform_owner` por RPC normal | 07 |
+| Desactivación y revocación | `is_active_user()` base de todo; perfil `disabled` sin acceso; revocación de membresía en cascada a propiedades/roles; rol revocado deja de contar de inmediato | 07, 08 |
+| Auditoría | `security_audit_log` con actor, timestamp, ámbito, target, `old_data`/`new_data` acotados y motivo; eventos `role.assigned`, `role.revoked`, `user.status_changed`, `membership.granted`, `membership.revoked`; append-only (`UPDATE`/`DELETE`/`TRUNCATE` bloqueados); sin secretos | 06, 07, 08 |
 
-**Qué NO garantiza la Ficha 02**
+### 3.3 Autorización en PostgreSQL y RLS (Ficha 03)
 
-- No hay autenticación ni sesiones (Supabase Auth no está configurado; el stack se arrancó solo con base de datos).
-- No hay políticas RLS efectivas ni acceso de `authenticated`/`anon`; la app no puede leer ni escribir la base todavía.
-- No hay funciones `SECURITY DEFINER` de autorización ni tablas de membresías/roles; esas decisiones son de la Ficha 03 (propuesta en [MULTI_TENANCY.md](../architecture/MULTI_TENANCY.md)).
-- No hay gestión de secretos remotos, backups, auditoría de accesos, rate limiting ni protección de datos personales en producción; son requisitos operativos de fichas posteriores.
-- La contraseña local por defecto de Supabase (`postgres`) no es una credencial de producción y no debe reutilizarse.
-
-## 4. Riesgos conocidos y aceptados (Fichas 01 y 02)
-
-| Riesgo | Motivo | Mitigación futura |
+| Control | Implementación | Verificación |
 | --- | --- | --- |
-| Cualquiera accede a paneles y departamentos demo | No hay auth en el prototipo | Auth real + RLS + comprobaciones de servidor (Ficha 03) |
-| Datos de demo editables desde DevTools | `localStorage` no es confiable | Persistencia en Postgres con RLS y validación en servidor |
-| Suplantación de usuario demo | Los usuarios son etiquetas visuales | Sesión de staff con Supabase Auth y sesión de huésped firmada |
-| Base local sin acceso para usuarios | RLS con 0 políticas por diseño | Políticas y grants explícitos por operación en Ficha 03 |
-| Credenciales locales por defecto de Supabase | Entorno de desarrollo | No usar en remoto; secretos gestionados por el proveedor en producción |
-| Sin límite de tasa / abuso | Mock local / sin API expuesta | Rate limiting en RPC/Edge Functions y captcha si aplica |
-| Sin auditoría | Fuera de alcance | Tabla de eventos/auditoría de solicitudes, accesos y acciones de platform owner |
-| Sin cabeceras CSP/HSTS configuradas | No hay despliegue objetivo | Añadir cabeceras en `next.config.ts`/plataforma antes de publicar |
-| Advertencias de peers de ESLint | ESLint 10 vs plugins de `eslint-config-next` | Informativo; no afecta a runtime ni a seguridad |
-| Copia temporal de `config.jsonc` y tests a un workdir para `supabase test db` | Restricción de montaje de Docker Desktop en macOS | Solo copia configuración local y tests (sin secretos); borrar el workdir tras usarlo |
+| Helpers `SECURITY DEFINER` | `is_platform_owner`, `is_organization_member`, `is_property_member`, `has_organization_role`, `has_property_role`, `has_department_role`, `can_access_department`, `can_manage_department` y helpers de operación/catálogo/perfil/auditoría; `search_path = ''`; identidad solo desde `auth.uid()`; sin recursión RLS | 06, 07 |
+| RLS explícita | 54 políticas separadas SELECT/INSERT/UPDATE/DELETE, solo `authenticated`, sin `USING (true)`/`WITH CHECK (true)`; `anon`/`PUBLIC` sin acceso | 04, 06, 08 |
+| Escrituras de seguridad controladas | `organization_memberships`, `property_memberships`, `role_assignments` y `security_audit_log`: solo SELECT para `authenticated`; escrituras vía RPCs `SECURITY DEFINER` auditadas | 04, 07 |
+| Perfiles | SELECT acotado (propio, platform, managers de ámbito); UPDATE solo propio o platform con trigger de protección; sin INSERT/DELETE para `authenticated` | 07, 08 |
+| Funciones privilegiadas | `platform_assign_owner`/`platform_revoke_owner` solo `service_role`/`postgres`; `app.write_audit_log` sin `EXECUTE` para `authenticated`/`anon`/`PUBLIC`; se revocan `EXECUTE` de funciones `app` a `PUBLIC`/`anon` | 06, 07 |
+| Aislamiento comprobado | Organización A vs B; propiedad A1/A2/B; departamentos Governança/Manutenção/Serviço de Quarto; catálogos/artículos; perfiles/membresías/roles/auditoría; escrituras cruzadas | 07, 08 |
+| `service_role` | Solo servidor; conserva acceso administrativo y se usa para bootstrap/operaciones de confianza; nunca en navegador | Revisión de `src/` |
+| Vistas y funciones F02 | Vistas `security_invoker = true`; funciones de negocio `SECURITY INVOKER` con `search_path = ''`; `EXECUTE` concedido a `authenticated` tras validar RLS subyacente | 04 |
 
-## 5. Principios para la integración real (Fichas 03+)
+## 4. Sesiones y protección de rutas (Ficha 03)
 
-### 5.1 Claves y entorno
+- **Staff**: Supabase Auth email+contraseña con confirmación de email, recuperación, cambio de contraseña, cierre local/global, refresco y rotación de refresh tokens. Sesión en cookies vía `@supabase/ssr` (`SameSite=Lax`, `Secure` en HTTPS), nunca en `localStorage` propio.
+- **Validación de identidad**: `getStaffAuthState()` usa `auth.getUser()` (no `getSession()`) y luego `is_active_user()`. Un perfil `disabled` se cierra localmente y el proxy redirige con `account_disabled`.
+- **Proxy `/app`**: Next 16 `src/proxy.ts` con matcher solo `/app` y `/app/:path*`; fail-closed a `/login?error=...`; `next` saneado a rutas internas; cookies refrescadas copiadas; `Cache-Control: private, no-store`. No intercepta `/`, `/demo/*`, assets ni manifest.
+- **La ruta no es autoridad**: el proxy solo comprueba autenticación/perfil activo. La autorización de negocio sigue en RLS/RPCs. Ocultar navegación o botones con `src/lib/authorization/capabilities.ts` es solo UX.
+- **Sin UI de auth/panel todavía**: `/login` y `/app/*` están reservados; no existen páginas. La demo no importa Supabase/Auth.
+- **Preparación de huéspedes**: `enable_anonymous_sign_ins: false`; `anon` sin acceso a tablas/vistas/funciones internas; sin tablas de estancias, códigos, check-in/check-out, solicitudes ni notificaciones. El futuro huésped tendrá identidad separada, acceso acotado a su estancia y revocación al checkout.
 
-- **`NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`** son las únicas variables que pueden llegar al navegador. La clave `anon` está diseñada para ser pública: su seguridad depende de RLS, no de ocultarla. **Aún no están en uso** en la app.
-- **`SUPABASE_SERVICE_ROLE_KEY` nunca debe estar en código cliente, variables `NEXT_PUBLIC_*`, repositorio ni logs.** Solo puede usarse en servidor (Edge Functions, Route Handlers, scripts) para operaciones administrativas o de confianza (crear notificaciones, Web Push, tareas programadas). Si se filtra, rotarla de inmediato.
-- Las claves de VAPID privadas para Web Push (si se implementa) van en secretos de servidor; solo la clave pública llega al cliente.
-- Separar entornos (local/staging/producción) con proyectos o esquemas distintos; no reutilizar datos reales en staging sin anonimizar.
-- Validar el entorno con un esquema (p. ej. Zod) al arrancar el código de servidor; fallar rápido si falta una variable.
+## 5. Claves, entorno y revisión de secretos
 
-### 5.2 Autenticación y sesión
+- **`NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`**: únicas variables que pueden llegar al navegador. La `anon` key es pública por diseño; la seguridad depende de RLS. No hay `.env` versionado; la demo y el build funcionan sin variables.
+- **`SUPABASE_SERVICE_ROLE_KEY`**: **nunca** en código cliente, variables `NEXT_PUBLIC_*`, repositorio ni logs. Solo servidor/operaciones; si se filtra, rotarla. La configuración de auth rechaza una anon key con rol `service_role`.
+- **Secretos de Auth/SMTP/Web Push**: se gestionan en el proveedor; no hay credenciales en el repo. Las claves VAPID privadas (cuando exista Web Push) van en secretos de servidor; solo la pública al cliente.
+- **Separación de entornos**: local/staging/producción con proyectos o esquemas distintos; no reutilizar datos reales en staging sin anonimizar.
+- **Revisión F03**: sin archivos `.env`/`*.pem`/claves; `process.env` solo se lee en `src/lib/auth/config.ts` para las dos variables públicas nombradas; no hay `service_role` como credencial en `src/`; no hay `supabase link` ni operaciones remotas.
 
-- **Staff**: Supabase Auth con enlaces mágicos/SSO corporativo o contraseña fuerte; MFA para administradores. La sesión se refresca con cookies httpOnly gestionadas por `@supabase/ssr` en el servidor; no guardar tokens en `localStorage` propio.
-- **Huésped**: decidir mecanismo (enlace/QR firmado por habitación y estancia, código corto de un solo uso o login ligero). El enlace debe tener caducidad, alcance a una propiedad/habitación y no exponer identificadores internos adivinables. Evitar que el huésped pueda fijar `room_id`, `property_id`, `organization_id` o `status` desde el cliente.
-- **Sesiones de huésped** son de mínimo privilegio: crear solicitudes de su habitación y ver las suyas. No leer solicitudes de otras habitaciones ni notificaciones internas.
-- **Cómo se determina organización/propiedad/acceso**: identidad desde `auth.uid()`; permisos desde `memberships` (organización, propiedad opcional, rol, departamento opcional, `is_active`), nunca desde `user_metadata` editable. La propiedad activa elegida en la UI se valida contra las membresías en RLS/servidor. El **platform owner** se modela fuera de los tenants (propuesta: tabla `platform_owners`/`platform_members` con helper `is_platform_owner()`), con acciones auditadas y alta solo operativa; ver [MULTI_TENANCY.md](../architecture/MULTI_TENANCY.md#diseño-de-rls-y-roles-para-la-ficha-03-propuesta-no-implementada).
-- Los middleware de Next.js solo sirven para redirecciones UX; **la autorización real se aplica en RLS y en el servidor**, no en el middleware ni en la ocultación de botones.
+## 6. Riesgos conocidos y aceptados
 
-### 5.3 Checklist de base de datos y RLS antes de exponer datos reales
+| Riesgo | Estado / motivo | Mitigación |
+| --- | --- | --- |
+| Cualquiera accede a paneles y departamentos demo | Demo sin auth por diseño | No usar con datos reales; la futura integración usará `/app` + RLS |
+| Datos demo editables desde DevTools | `localStorage` no confiable | Persistencia real solo tras integrar Supabase en fases posteriores |
+| Demo y base SQL desconectadas | Alcance F01–F03 | No asumir que editar la demo afecta a la base ni viceversa |
+| Sin UI de login/panel ni prueba E2E de Auth | F03 entrega utilidades, proxy y backend | Implementar páginas y probar con GoTrue/Mailpit/SMTP antes de producción |
+| Sin proyecto remoto ni SMTP/MFA | Entorno local | Configurar Auth de producción: deshabilitar auto-registro, SMTP propio, MFA para admins, límites de tasa, plantillas |
+| `enable_signup: true` local | Facilitar desarrollo | Deshabilitar auto-registro y aprovisionar cuentas administrativamente en producción |
+| Sin purga/anonimización de datos personales | F03 solo guarda perfil mínimo (nombre, avatar, locale, estado) | Política de retención/LGPD-GDPR y purga auditada antes de producción |
+| Sin rate limiting propio en RPCs de negocio | Límites de Auth locales; RPCs administrativas | Añadir rate limiting/captcha en login/RPCs expuestas y monitoreo |
+| Sin CSP/HSTS/headers de seguridad | Sin despliegue objetivo | Configurar en `next.config.ts`/plataforma antes de publicar |
+| `security_audit_log` solo protegido por trigger | Evita manipulación por SQL normal, no contra superusuario/owner | Restringir accesos administrativos, backups inmutables, monitoreo y retención |
+| Funciones `SECURITY DEFINER` requieren revisión continua | Necesarias para evitar recursión RLS | `search_path = ''`, objetos calificados, `EXECUTE` mínimo, pruebas de escalamiento; revisar cada función nueva |
+| Advertencias de peers de ESLint | ESLint 10 vs plugins de `eslint-config-next` | Informativo; no afecta a runtime ni seguridad |
+| `supabase test db` bajo `~/Documents` en macOS | Restricción de mount de Docker Desktop | Workaround con workdir temporal documentado en [MIGRATIONS.md](../database/MIGRATIONS.md) |
 
-- [x] RLS habilitado en **todas** las tablas de `public`; helpers/triggers en esquema `app` no expuesto. (Ficha 02)
-- [x] Sin políticas = denegado; `anon`/`authenticated` sin privilegios y privilegios por defecto revocados. (Ficha 02)
-- [x] Vistas con `security_invoker = true`; funciones de negocio `SECURITY INVOKER` con `search_path = ''`. (Ficha 02)
-- [x] Invariantes estructurales en base de datos: FK compuestas multi-tenant, inmutabilidad de columnas de alcance, unicidad por ámbito, tipos/límites JSONB, coherencia de catálogo. (Ficha 02)
-- [ ] Crear `memberships`/roles y políticas RLS por operación (`select`, `insert`, `update`, `delete`) revisadas una a una; evitar `FOR ALL` con `USING (true)` accidentales. (Ficha 03)
-- [ ] Helpers de autorización `security definer` con `search_path` fijado, sin recursión sobre `memberships`; probar que un usuario de otra organización/propiedad no lee ni modifica nada. (Ficha 03)
-- [ ] Determinar y documentar platform owner; operaciones auditadas y separadas de roles de tenant. (Ficha 03)
-- [ ] Conceder `GRANT` explícitos solo junto con sus políticas; no depender de la exposición automática de objetos nuevos. (Ficha 03)
-- [ ] Conceder `EXECUTE` a `authenticated` sobre funciones de negocio solo tras validar que los parámetros (p. ej. `p_property_id`) pertenecen a propiedades accesibles o que la RLS subyacente lo garantiza; revisar `resolve_property_by_slugs`/`get_effective_setting`/`resolve_property_catalog`. (Ficha 03)
-- [ ] Invariantes de solicitudes en base de datos: transiciones válidas, inmutabilidad de `organization_id`/`property_id`/`room_id`, cantidades 1–20, nota ≤ 280, código `SR-####` generado en servidor, `status = 'pending'` al crear. (Ficha 04)
-- [ ] `notification_reads` por usuario (`user_id = auth.uid()`); nunca permitir leer notificaciones de otra propiedad o de un ámbito que no corresponde al rol. (Ficha 04)
-- [ ] Operaciones privilegiadas (crear notificaciones, generar códigos, Web Push) en RPC/Edge Functions con validación de rol y `service_role` solo servidor.
-- [ ] Buckets de Storage (si se añaden fotos) privados con políticas por propiedad y URLs firmadas; límite de tamaño y tipo MIME.
-- [ ] Realtime: la suscripción se filtra por `property_id` **y** RLS sigue siendo la frontera; no asumir que el filtro de canal protege datos.
-- [ ] Datos de referencia de producción (`departments` base, `setting_definitions`) promovidos por migración controlada, no con `supabase/seed.sql`.
+## 7. Checklist de seguridad antes de exponer datos reales
 
-### 5.4 Pruebas y operación
+- [x] RLS habilitada en todas las tablas de `public` (17) con 54 políticas explícitas por operación; sin `USING(true)`/`WITH CHECK(true)`. (F03)
+- [x] `anon`/`PUBLIC` sin privilegios ni políticas; `service_role` solo servidor. (F02/F03)
+- [x] Identidad desde `auth.uid()`; helpers `SECURITY DEFINER` con `search_path = ''` y sin recursión RLS; perfil activo + membresía + rol + revocación comprobados. (F03)
+- [x] Modelo relacional de perfiles, membresías, asignaciones y auditoría; múltiples asignaciones; sin JSONB de permisos. (F03)
+- [x] `platform_owner` global solo por procedimiento privilegiado auditado; protección del último owner. (F03)
+- [x] RPCs de administración con autoridad, anti-autoasignación, auditoría y sin escritura directa de `authenticated`. (F03)
+- [x] Usuario desactivado y membresías/roles revocados pierden acceso; probado con identidades autenticadas simuladas. (F03)
+- [x] Invariantes multi-tenant e integridad F02 verificadas con pgTAP. (F02)
+- [ ] Estancias/check-in/checkout, solicitudes, estados, notas internas, notificaciones y lecturas con invariantes y RLS propias. (F04)
+- [ ] Autenticación de huésped separada (identidad anónima/estancia, alcance a su estancia, revocación en checkout). (F04+)
+- [ ] UI de login/recuperación/confirmación y panel `/app` conectados a las utilidades; E2E con GoTrue real. (F04+)
+- [ ] Web Push/Edge Functions/secretos de servidor, rate limiting y validación de entorno de producción. (F04+)
+- [ ] Buckets de Storage privados si se añaden fotos; Realtime filtrado y respaldado por RLS. (F04+)
+- [ ] Datos de referencia de producción (`departments` base, `setting_definitions`) promovidos por migración controlada, no con `seed.sql`.
+- [ ] Cabeceras CSP/HSTS/`X-Content-Type-Options`/`Referrer-Policy`/`Permissions-Policy` en despliegue.
+- [ ] Gestión de secretos en proveedor, rotación, backups, monitoreo, retención/purga LGPD/GDPR y revisión de dependencias (`pnpm audit`).
+- [ ] MFA/SSO para administradores y política de sesiones/expiración revisada.
 
-- [x] Suite SQL local con pgTAP: 191 aserciones sobre esquema, constraints, aislamiento entre organizaciones/propiedades, herencia, catálogos, RLS/privilegios y seed. (Ficha 02)
-- [ ] Suite de pruebas de aislamiento con usuarios/roles reales: dos organizaciones, dos propiedades de la misma organización, staff de distintos departamentos, huésped de otra habitación, platform owner; intentos de lectura/escritura cruzada deben fallar. (Ficha 03)
-- [ ] Pruebas de regresión de políticas RLS en CI (pgTAP o proyecto de test con usuarios reales).
-- [ ] Registro de auditoría (quién cambió qué estado y cuándo) y trazabilidad de accesos administrativos.
-- [ ] Rate limiting en creación de solicitudes y login; protección contra fuerza bruta en códigos cortos.
-- [ ] Cabeceras de seguridad (CSP, HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) configuradas en el despliegue.
-- [ ] Gestión de secretos en el proveedor (no en archivos `.env` versionados); rotación documentada.
-- [ ] Minimización de datos personales: solo lo necesario para la estancia; política de retención y borrado; cumplimiento LGPD/GDPR según mercado.
-- [ ] Revisión de dependencias (`pnpm audit`) y actualizaciones periódicas; resolver las advertencias de peers cuando `eslint-config-next` lo permita.
+## 8. Errores y observabilidad
 
-### 5.5 Errores y observabilidad
-
-- No devolver mensajes internos de Postgres al cliente; mapear errores a códigos de dominio (como `RepositoryError`) y registrar el detalle en servidor con identificador de correlación.
-- No registrar notas de huéspedes, tokens ni datos personales en logs de analítica.
-- Las notificaciones push no deben incluir datos sensibles en el payload visible en la pantalla de bloqueo; usar título genérico y detalle en la app.
+- No devolver mensajes internos de Postgres al cliente; mapear a códigos de dominio (`RepositoryError`, `AuthErrorCode`, `SecurityDataError`) y registrar detalle solo en servidor con identificador de correlación.
+- No registrar notas de huéspedes, tokens, contraseñas ni datos personales en logs de analítica.
+- Las notificaciones push futuras no deben incluir datos sensibles en el payload visible en pantalla bloqueada.
 
 ---
 
-**Resumen**: la Ficha 01 es un prototipo abierto con higiene básica (sin secretos, validación de entrada, sin HTML crudo). La Ficha 02 añade una capa de datos local multi-tenant con integridad fuerte, RLS restrictiva sin políticas y privilegios revocados; **todavía no hay acceso de usuarios reales**. La seguridad de acceso efectiva (auth, membresías, RLS con políticas, platform owner y auditoría) empieza en la Ficha 03.
+**Resumen**: la demo sigue siendo abierta, local y solo de demostración. La Ficha 02 aportó integridad multi-tenant; la **Ficha 03 implementa autenticación de staff, RBAC relacional, RLS efectiva, RPCs controladas y auditoría append-only**, todo probado en local con identidades simuladas. Producción, UI de auth, integración del prototipo, huéspedes/estancias y operación real quedan para fichas posteriores.
