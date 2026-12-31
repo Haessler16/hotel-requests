@@ -1,12 +1,13 @@
-# Validación — Fichas 01, 02 y 03
+# Validación — Fichas 01, 02, 03 y 04
 
-Registro de las validaciones ejecutadas sobre la rama `dev` (partiendo de `main` en `479b589`):
+Registro de las validaciones ejecutadas sobre la rama `dev` (las Fichas 01–03 partieron de `main` en `479b589`; la Ficha 04 parte de `dev` en `6b499ba`):
 
 - **Ficha 01** (validada el 29 de diciembre de 2026): app y prototipo con datos mock y sin backend conectado.
 - **Ficha 02** (validada el 29 de diciembre de 2026): capa de datos PostgreSQL/Supabase local, seed y pruebas pgTAP ([ir a la sección](#ficha-02--capa-de-datos-postgresqlsupabase-local)).
 - **Ficha 03** (validada el 30 de diciembre de 2026): autenticación de staff, RBAC relacional, RLS, auditoría, utilidades frontend y proxy `/app` ([ir a la sección](#ficha-03--autenticación-rbac-rls-y-auditoría)).
+- **Ficha 04** (validada el 31 de diciembre de 2026): experiencia del huésped, grid responsive, iconografía de departamentos/artículos y validación visual en 7 viewports ([ir a la sección](#ficha-04--experiencia-del-huésped-grid-responsive-e-iconografía)).
 
-Las Fichas 02 y 03 no modificaron las pantallas ni los mocks de la Ficha 01. Al final de la sección de la Ficha 03 se registra la revalidación completa de migraciones, pgTAP, `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build` y la comprobación HTTP de rutas demo y proxy.
+Las Fichas 02 y 03 no modificaron las pantallas ni los mocks de la Ficha 01. Al final de la sección de la Ficha 03 se registra la revalidación completa de migraciones, pgTAP, `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build` y la comprobación HTTP de rutas demo y proxy. La Ficha 04 solo modifica frontend de la experiencia de huésped y la barra de demo; no toca SQL/migraciones, auth/RBAC/RLS, Supabase, la lógica de negocio de solicitudes ni los mocks de datos.
 
 ## Entorno
 
@@ -369,3 +370,113 @@ pnpm lint
 pnpm build
 pnpm start --port 3217
 ```
+
+---
+
+## Ficha 04 — Experiencia del huésped, grid responsive e iconografía
+
+Validación ejecutada el **31 de diciembre de 2026** sobre la rama `dev` (base `6b499ba`), sin tocar `main`, sin proyecto remoto y sin cambios en SQL/migraciones, auth/RBAC/RLS, Supabase, códigos de acceso, Web Push ni modo DEMO. El alcance es frontend: experiencia `/demo/guest`, iconografía de departamentos/artículos, barra de demo a 360 px, traducciones nuevas, documentación y capturas.
+
+### Entorno Ficha 04
+
+| Elemento | Valor |
+| --- | --- |
+| Rama / base | `dev` en `6b499ba` (`main` sin cambios) |
+| Node.js / pnpm / Next.js | v24.22.2 / 8.15.1 / 16.5.3 |
+| Navegador | Google Chrome instalado, controlado con Playwright (`playwright-core` 1.66.1, harness temporal fuera del repositorio) |
+| Dependencias nuevas | Ninguna; `lucide-react` 1.96.0 y Tailwind 4 ya estaban instalados |
+| Viewports de validación | 360×800, 390×844, 430×932, 480×900, 768×1024, 1024×768 y 1440×900 |
+| Datos | Seed mock de la demo (sin backend) |
+| Fecha | 2026-12-31 |
+
+### Cambios validados Ficha 04
+
+- **Nuevos**: `src/config/article-icons.ts` (16 claves estables → icono Lucide, respaldo `Package`), `src/components/shared/article-icon.tsx` (`ArticleIcon` reutilizable con `aria-hidden="true"`).
+- **Modificados**: `src/components/guest/guest-experience.tsx` (grid responsive por container queries, cabecera de departamento seleccionado, tarjetas de artículo con icono/selección/stepper y movimiento discreto, iconos en revisión), `src/components/demo/demo-bar.tsx` (navegación compacta a 360 px), diccionarios `pt-BR.ts`/`es.ts`/`en.ts` (`guest.selected`), `docs/design/DESIGN_SYSTEM.md`, `docs/screenshots/README.md` y esta sección.
+- **Capturas**: actualizadas `03`–`06`, `18` y `20`; nuevas `22`–`25` (tablet y escritorio).
+
+### Comandos y resultados Ficha 04
+
+| # | Comando | Resultado |
+| --- | --- | --- |
+| 1 | `pnpm install --frozen-lockfile` | Correcto: *Lockfile is up to date* / `Already up to date`; sin dependencias nuevas. |
+| 2 | `pnpm typecheck` | Correcto, sin errores. |
+| 3 | `pnpm lint` | Correcto, sin errores ni advertencias. |
+| 4 | `pnpm build` | Correcto: Next.js 16.5.3, `✓ Compiled successfully`, TypeScript OK, **7 páginas estáticas** + `ƒ Proxy (Middleware)`. |
+| 5 | Comprobación unitaria de `article-icons.ts` con Node `--experimental-strip-types` | Correcto: **16 claves estables**, `sparkling_water` → `CupSoda`, claves nuevas/desconocidas y claves de prototipo (`toString`) → respaldo `Package`. |
+| 6 | E2E general existente (`e2e.mjs`, harness temporal, build de producción en `:3100`) | **13/13 pasos PASS**, `ISSUES (0)`. |
+| 7 | E2E funcional F04 (`f04-functional.mjs`, harness temporal, `:3100`) | **9/9 pasos PASS**, `ISSUES (0)`. |
+| 8 | Validación visual F04 (`f04-visual.mjs`, harness temporal, `:3100`) | **7/7 viewports PASS**, `ISSUES (0)`. |
+| 9 | Generación de capturas de documentación (`f04-docs-shots.mjs`) | **10 capturas** generadas, `ISSUES (0)`. |
+
+### Pruebas funcionales Ficha 04
+
+Cobertura verificada entre el E2E general (13 pasos) y el E2E funcional F04 (9 pasos), ambos contra el build de producción:
+
+- **Tres departamentos y catálogos**: Governança (6 artículos), Manutenção (5) y Serviço de Quarto (5); cada tarjeta muestra su icono de departamento y cada artículo su icono Lucide esperado (`data-article-icon`). La cabecera del paso de artículos muestra icono, nombre, título y descripción del departamento seleccionado.
+- **Cantidades y validación**: añadir, quitar, incrementar y decrementar; límite máximo 20 con botón `+` deshabilitado y sin superar 20; solicitud vacía bloquea `Continuar` y muestra el estado vacío correspondiente.
+- **Revisión y envío**: la revisión conserva icono por artículo, nombre y cantidad (`2×`), nota opcional y prioridad urgente; volver a artículos y regresar conserva cantidades, nota y prioridad. Al enviar se genera un protocolo (`SR-…`), aparece en “Minhas solicitações” y se persiste en `localStorage`; recargar mantiene la solicitud.
+- **Comunicación huésped ↔ departamento ↔ recepción**: la solicitud creada aparece en Pendientes del departamento; avanzar `pending → preparing → on_the_way → completed` la mueve entre columnas y el E2E general verifica las notificaciones de nueva solicitud y de cambios de estado. Recepción refleja la solicitud y sus estadísticas/filtros; el huésped ve el estado final `Entregue` tras avanzar los estados.
+- **i18n PT/ES/EN**: la experiencia completa se traduce, incluido el nuevo texto de selección (`Selecionado` / `Seleccionado` / `Selected`); los iconos no cambian con el idioma; el idioma persiste tras recargar y vuelve a PT-BR.
+- **Persistencia y reset**: recargar conserva la solicitud; “Restabelecer dados” restaura las 12 solicitudes del seed en `localStorage` y elimina la solicitud creada de “Minhas solicitações”.
+- **Accesibilidad e interacción**: navegación por teclado con `Tab` hasta tarjetas de departamento y botones de cantidad, activación con `Enter`, anillo de foco visible, `aria-label` traducido en botones de cantidad, `aria-hidden="true"` en iconos decorativos y `aria-live="polite"` en la cantidad. Con `prefers-reduced-motion: reduce` las transiciones calculadas quedan anuladas (≤ 20 ms) vía `MotionConfig`/media query.
+- **Iconos**: `ArticleIcon` usa el mapa directo `ARTICLE_ICONS` y `FALLBACK_ARTICLE_ICON` en render (evita creación dinámica de componentes); `getArticleIcon` mantiene el respaldo para claves nuevas o de prototipo.
+
+### Validación visual responsive Ficha 04
+
+Mediciones reales de `f04-visual.mjs` (sin scroll horizontal, sin nombres/descripciones recortados, iconos y flechas dentro de las tarjetas, contraste ≥ 4.5:1, controles táctiles contenidos y etiqueta de selección sin truncar):
+
+| Viewport | Departamentos | Artículos | Alturas por tarjeta | Scroll horizontal |
+| --- | --- | --- | --- | --- |
+| 360×800 | 1 columna (horizontal) | 1 columna | Dept. 122 px · Art. 154 px | 0 (`scrollWidth == innerWidth == 360`) |
+| 390×844 | 1 columna (horizontal) | 1 columna | Dept. 102 px · Art. 154 px | 0 |
+| 430×932 | 2 columnas (vertical) | 1 columna | Dept. 204 px · Art. 152 px | 0 |
+| 480×900 | 2 columnas (vertical) | 1 columna | Dept. 180 px · Art. 135 px | 0 |
+| 768×1024 | 2 columnas (vertical) | 2 columnas | Dept. 161 px · Art. 158 px | 0 |
+| 1024×768 | 2 columnas (vertical) | 2 columnas | Dept. 161 px · Art. 158 px | 0 |
+| 1440×900 | 2 columnas (vertical) | 2 columnas | Dept. 161 px · Art. 158 px | 0 |
+
+Detalles comprobados en los 7 anchos:
+
+- **Grid automático por container queries** (sin toggle manual): departamentos a 1 columna por debajo de 384 px de contenedor y 2 desde 384 px; artículos a 1 columna por debajo de 520 px y 2 desde 520 px. `auto-rows-fr` iguala las alturas de todas las tarjetas de cada grid (los valores de la tabla son uniformes por vista).
+- **Departamentos**: en 1 columna la tarjeta es horizontal con icono, texto y flecha a la derecha; en 2 columnas es vertical/compacta con icono arriba y flecha arriba a la derecha. Ningún nombre o descripción se recorta ni solapa icono/flecha; las descripciones hacen wrap.
+- **Artículos**: icono alineado con el nombre, nombre y descripción siempre visibles, pie con `Adicionar` (48 px de alto) o estado seleccionado con fondo `primary-soft`, borde `primary`, icono invertido, check + etiqueta textual (`Selecionado`) y stepper `− / cantidad / +` con botones de 44×44 px. El contraste de la descripción seleccionada usa `text-foreground/75` (~6.0:1); la no seleccionada, `muted-foreground` sobre tarjeta (4.97:1).
+- **Estados y feedback**: seleccionado vs no seleccionado difiere en fondo, borde e icono (no solo color); el stepper incrementa y decrementa en todos los anchos; el número tiene feedback de escala discreto.
+- **Revisión y éxito**: sin desbordes en ningún viewport; la revisión muestra un icono por artículo y conserva nombre/cantidad; éxito contiene protocolo y acciones dentro del viewport.
+
+### Capturas de pantalla Ficha 04
+
+- **Móvil (390×844, DPR 1.5)**: `03-guest-departments-mobile.png`, `04-guest-items-mobile.png`, `05-guest-review-mobile.png`, `06-guest-success-mobile.png`, `18-guest-es-mobile.png`, `20-guest-my-requests-mobile.png`.
+- **Tablet (768×1024, DPR 1.5)**: `22-guest-departments-tablet.png`, `23-guest-items-tablet.png`.
+- **Escritorio (1440×900, DPR 1.5)**: `24-guest-departments-desktop.png`, `25-guest-items-desktop.png`.
+- Galería actualizada a **25 capturas** en [docs/screenshots/README.md](screenshots/README.md), con método de captura limpio (contexto nuevo por viewport, `scrollTo(0, 0)`, viewport expandido a la altura del documento para evitar artefactos de barras sticky). Capturas revisadas visualmente.
+
+### Incidencias detectadas y corregidas durante la validación Ficha 04
+
+1. **`BottleWater` no disponible en `lucide-react` 1.96.0**: se verificó la ausencia del export y se sustituyó por `CupSoda` para `sparkling_water`, documentado en `DESIGN_SYSTEM.md` y en el código.
+2. **ESLint `react-hooks/static-components`**: `ArticleIcon` obtenía el componente mediante `getArticleIcon()` durante el render, lo que ESLint rechaza como creación dinámica de componentes. Se resolvió con búsqueda directa en `ARTICLE_ICONS` + `FALLBACK_ARTICLE_ICON`; `getArticleIcon` permanece para usos fuera de render.
+3. **Desbordamiento horizontal de 2 px a 360 px**: causado por los enlaces de navegación de `DemoBar` (preexistente al añadir la validación de 360 px). Se compactaron clases base (`px-2`, `text-xs`, `gap-1`) y se restauraron valores mayores desde `sm`; el nuevo test visual confirma `scrollWidth == innerWidth == 360`.
+4. **Contraste insuficiente en descripción seleccionada**: `muted-foreground` sobre `primary-soft` daba 4.29:1; se cambió solo en estado seleccionado a `text-foreground/75` (~6.0:1) manteniendo la jerarquía visual.
+5. **Objetivos táctiles y equilibrio**: los botones del stepper pasaron de 40 px a `size-11` (44×44 px) con `p-0.5` en el contenedor, y `Adicionar` a `h-12` (48 px); se añadió `auto-rows-fr` a ambos grids para igualar alturas por fila.
+6. **Ajustes del harness temporal (no producto)**: se usaron locators `:visible` por las copias ocultas de rutas que mantiene Next.js Activity al navegar entre demos, y se hicieron case-insensitive las aserciones de textos en mayúsculas traducidos. No se modificó código de producto por estos ajustes.
+
+### Limitaciones de la validación Ficha 04
+
+- El harness de Playwright (`playwright-core` + Chrome instalado) es temporal y **no está versionado** en el repositorio; no se añadieron dependencias de test ni una suite E2E permanente. Las pruebas se ejecutaron contra el build de producción local en el puerto 3100.
+- **No se ejecutaron pruebas de base de datos, pgTAP ni `supabase db reset`** en F04 porque no hay cambios en SQL/migraciones/RLS ni en la conexión Supabase; el stack local/Docker permaneció detenido. Las validaciones pgTAP de F03 siguen siendo la referencia de base de datos.
+- La validación visual se ejecutó en **Chrome headless** en los 7 viewports indicados; no se probó en Safari/Firefox, dispositivos físicos ni con lector de pantalla real. La accesibilidad se comprobó con navegación por teclado, foco visible, atributos ARIA, contraste calculado y `prefers-reduced-motion`, no como auditoría WCAG exhaustiva.
+- Las capturas se revisaron manualmente; no hay una suite de regresión visual por comparación de píxeles.
+- La sustitución `BottleWater` → `CupSoda` es una decisión visual documentada mientras la versión instalada de `lucide-react` no exporte `BottleWater`.
+- La demo sigue siendo mock y sin backend; no se validó despliegue, producción ni persistencia real.
+
+### Cómo reproducir la Ficha 04
+
+```bash
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm lint
+pnpm build
+pnpm start --port 3100
+```
+
+Con el servidor en marcha, abrir `http://localhost:3100/demo/guest` y comprobar manualmente en 360, 390, 430, 480, 768, 1024 y 1440 px de ancho: cambio de 1 a 2 columnas, ausencia de scroll horizontal, nombres/descripciones completos, iconos y flechas alineados, estados de selección y stepper. Para repetir las pruebas automatizadas descritas aquí hay que recrear el harness temporal con Playwright/Chrome fuera del repositorio o usar cualquier cliente Playwright contra ese servidor; no está incluido en el entregable.

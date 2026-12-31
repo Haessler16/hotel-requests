@@ -85,7 +85,7 @@ export function DemoBar({
                   href={item.href}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring/35 lg:flex-none lg:px-4",
+                    "inline-flex h-9 flex-1 items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring/35 sm:gap-1.5 sm:px-2.5 sm:text-[13px] lg:flex-none lg:px-4",
                     isActive
                       ? "bg-primary text-primary-foreground shadow-[0_8px_18px_-10px_rgba(31,77,63,0.85)]"
                       : "text-muted-foreground hover:bg-secondary/70 hover:text-foreground",

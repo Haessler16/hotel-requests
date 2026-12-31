@@ -93,6 +93,7 @@ export const ptBR = {
   "guest.selectItemsTitle": "Escolha os itens",
   "guest.selectItemsSubtitle": "Ajuste as quantidades do que você precisa.",
   "guest.add": "Adicionar",
+  "guest.selected": "Selecionado",
   "guest.quantityDecrease": "Diminuir quantidade de {item}",
   "guest.quantityIncrease": "Aumentar quantidade de {item}",
   "guest.continue": "Continuar",

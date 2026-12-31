@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { GuestRequests } from "@/components/guest/guest-requests";
+import { ArticleIcon } from "@/components/shared/article-icon";
 import { BrandMark } from "@/components/shared/brand-mark";
 import { DepartmentIcon } from "@/components/shared/department-icon";
 import { Button } from "@/components/ui/button";
@@ -196,7 +197,7 @@ export function GuestExperience() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-xl px-4 pb-20 pt-5 sm:px-6 sm:pt-8">
+    <div className="mx-auto w-full max-w-xl px-4 pb-20 pt-5 sm:max-w-2xl sm:px-6 sm:pt-8">
       {/* Identidad del hotel de demostración */}
       <header className="relative overflow-hidden rounded-[30px] bg-primary p-5 text-primary-foreground shadow-float sm:p-7">
         <div
@@ -301,37 +302,50 @@ export function GuestExperience() {
                   {t("guest.subtitle")}
                 </p>
 
-                <div className="mt-5 flex flex-col gap-3">
-                  {hotel.departments
-                    .filter((department) => department.isActive)
-                    .slice()
-                    .sort((a, b) => a.sortOrder - b.sortOrder)
-                    .map((department) => (
-                      <button
-                        key={department.key}
-                        type="button"
-                        data-department={department.key}
-                        onClick={() => chooseDepartment(department.key)}
-                        className="group flex w-full items-center gap-4 rounded-[26px] border border-border/80 bg-card p-4 text-left shadow-soft outline-none transition-all duration-200 hover:-translate-y-0.5 hover:border-[#d2c8b7] hover:shadow-card focus-visible:ring-2 focus-visible:ring-ring/35 sm:p-5"
-                      >
-                        <DepartmentIcon
-                          departmentKey={department.key}
-                          className="size-12 rounded-2xl"
-                          iconClassName="size-[22px]"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-display text-xl font-medium leading-tight text-foreground">
-                            {localize(department.name, locale)}
-                          </span>
-                          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                            {localize(department.description, locale)}
-                          </span>
-                        </span>
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-foreground/70 transition-all duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
-                          <ChevronRight className="size-4" aria-hidden="true" />
-                        </span>
-                      </button>
-                    ))}
+                <div className="@container mt-5">
+                  <ul className="grid auto-rows-fr grid-cols-1 gap-3 @min-[384px]:grid-cols-2">
+                    {hotel.departments
+                      .filter((department) => department.isActive)
+                      .slice()
+                      .sort((a, b) => a.sortOrder - b.sortOrder)
+                      .map((department, index) => (
+                        <li key={department.key} className="flex">
+                          <motion.button
+                            type="button"
+                            data-department={department.key}
+                            onClick={() => chooseDepartment(department.key)}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: 0.2,
+                              delay: Math.min(index * 0.04, 0.12),
+                              ease: "easeOut",
+                            }}
+                            className="group relative flex h-full w-full items-center gap-3.5 rounded-[26px] border border-border/80 bg-card p-4 pr-14 text-left shadow-soft outline-none transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[#d2c8b7] hover:shadow-card focus-visible:ring-2 focus-visible:ring-ring/35 active:translate-y-0 active:scale-[0.99] @min-[384px]:flex-col @min-[384px]:items-start @min-[384px]:gap-3 @min-[384px]:pr-4"
+                          >
+                            <DepartmentIcon
+                              departmentKey={department.key}
+                              className="size-12 rounded-2xl"
+                              iconClassName="size-[22px]"
+                            />
+                            <span className="min-w-0 flex-1 @min-[384px]:flex-none">
+                              <span className="block text-balance break-words font-display text-xl font-medium leading-tight text-foreground @min-[384px]:text-[19px]">
+                                {localize(department.name, locale)}
+                              </span>
+                              <span className="mt-1 block break-words text-xs leading-relaxed text-muted-foreground">
+                                {localize(department.description, locale)}
+                              </span>
+                            </span>
+                            <span className="absolute right-4 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-secondary/70 text-foreground/70 transition-all duration-200 group-hover:bg-primary group-hover:text-primary-foreground @min-[384px]:top-6 @min-[384px]:size-8 @min-[384px]:translate-y-0">
+                              <ChevronRight
+                                className="size-4"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          </motion.button>
+                        </li>
+                      ))}
+                  </ul>
                 </div>
               </div>
             ) : null}
@@ -347,98 +361,159 @@ export function GuestExperience() {
                   {t("guest.changeDepartment")}
                 </button>
 
-                <div className="mt-3 flex items-center gap-3">
+                <div className="mt-3 flex items-start gap-3.5 rounded-[26px] border border-border/80 bg-card p-4 shadow-soft">
                   <DepartmentIcon
                     departmentKey={selectedDepartment.key}
-                    className="size-11 rounded-2xl"
+                    className="size-12 rounded-2xl"
+                    iconClassName="size-[22px]"
                   />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                       {localize(selectedDepartment.name, locale)}
                     </p>
-                    <h2 className="font-display text-[25px] font-medium leading-tight tracking-[-0.02em] text-foreground sm:text-[28px]">
+                    <h2 className="mt-0.5 break-words font-display text-[24px] font-medium leading-tight tracking-[-0.02em] text-foreground sm:text-[26px]">
                       {t("guest.selectItemsTitle")}
                     </h2>
+                    <p className="mt-1.5 break-words text-xs leading-relaxed text-muted-foreground">
+                      {localize(selectedDepartment.description, locale)}
+                    </p>
                   </div>
                 </div>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                <p className="mt-3 px-1 text-sm leading-relaxed text-muted-foreground">
                   {t("guest.selectItemsSubtitle")}
                 </p>
 
-                <ul className="mt-5 flex flex-col gap-2.5">
-                  {catalog.articles.map((article) => {
-                    const quantity = quantities[article.key] ?? 0;
-                    const articleName = localize(article.name, locale);
-                    const isSelected = quantity > 0;
+                <div className="@container mt-4">
+                  <ul className="grid auto-rows-fr grid-cols-1 gap-2.5 @min-[520px]:grid-cols-2">
+                    {catalog.articles.map((article, index) => {
+                      const quantity = quantities[article.key] ?? 0;
+                      const articleName = localize(article.name, locale);
+                      const isSelected = quantity > 0;
 
-                    return (
-                      <li
-                        key={article.key}
-                        data-article={article.key}
-                        data-quantity={quantity}
-                        className={cn(
-                          "flex items-center gap-3 rounded-[22px] border p-3.5 transition-colors duration-200 sm:p-4",
-                          isSelected
-                            ? "border-primary bg-primary-soft"
-                            : "border-border/80 bg-card",
-                        )}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold leading-snug text-foreground">
-                            {articleName}
-                          </p>
-                          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                            {localize(article.description, locale)}
-                          </p>
-                        </div>
-
-                        {isSelected ? (
-                          <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-border/80 bg-card p-1 shadow-soft">
-                            <button
-                              type="button"
-                              onClick={() => updateQuantity(article.key, -1)}
-                              aria-label={t("guest.quantityDecrease", {
-                                item: articleName,
-                              })}
-                              className="flex size-8 items-center justify-center rounded-full text-foreground/70 outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/35"
-                            >
-                              <Minus className="size-3.5" aria-hidden="true" />
-                            </button>
-                            <span
-                              className="w-6 text-center text-sm font-bold tabular-nums text-foreground"
-                              aria-live="polite"
-                            >
-                              {quantity}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateQuantity(article.key, 1)}
-                              disabled={quantity >= ITEM_QUANTITY_MAX}
-                              aria-label={t("guest.quantityIncrease", {
-                                item: articleName,
-                              })}
-                              className="flex size-8 items-center justify-center rounded-full text-foreground/70 outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/35 disabled:opacity-40"
-                            >
-                              <Plus className="size-3.5" aria-hidden="true" />
-                            </button>
+                      return (
+                        <motion.li
+                          key={article.key}
+                          data-article={article.key}
+                          data-quantity={quantity}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{
+                            duration: 0.18,
+                            delay: Math.min(index * 0.025, 0.15),
+                            ease: "easeOut",
+                          }}
+                          className={cn(
+                            "flex h-full flex-col gap-3 rounded-[22px] border p-3.5 shadow-soft transition-[background-color,border-color,box-shadow] duration-200 sm:p-4",
+                            isSelected
+                              ? "border-primary bg-primary-soft shadow-card"
+                              : "border-border/80 bg-card",
+                          )}
+                        >
+                          <div className="flex items-start gap-3">
+                            <ArticleIcon
+                              articleKey={article.key}
+                              className={cn(
+                                "size-10 rounded-2xl",
+                                isSelected
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-secondary/80 text-foreground/70",
+                              )}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="break-words text-sm font-semibold leading-snug text-foreground">
+                                {articleName}
+                              </p>
+                              <p
+                                className={cn(
+                                  "mt-1 break-words text-xs leading-relaxed",
+                                  isSelected
+                                    ? "text-foreground/75"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {localize(article.description, locale)}
+                              </p>
+                            </div>
                           </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => updateQuantity(article.key, 1)}
-                            aria-label={t("guest.quantityIncrease", {
-                              item: articleName,
-                            })}
-                            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-border bg-card px-3 text-xs font-semibold text-foreground outline-none transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/35"
-                          >
-                            <Plus className="size-3.5" aria-hidden="true" />
-                            {t("guest.add")}
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
+
+                          <div className="mt-auto flex items-center justify-between gap-2">
+                            {isSelected ? (
+                              <>
+                                <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-primary">
+                                  <Check
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">
+                                    {t("guest.selected")}
+                                  </span>
+                                </span>
+                                <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-border/80 bg-card p-0.5 shadow-soft">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateQuantity(article.key, -1)
+                                    }
+                                    aria-label={t("guest.quantityDecrease", {
+                                      item: articleName,
+                                    })}
+                                    className="flex size-11 items-center justify-center rounded-full text-foreground/75 outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/35"
+                                  >
+                                    <Minus
+                                      className="size-4"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                  <motion.span
+                                    key={quantity}
+                                    initial={{ scale: 0.8, opacity: 0.4 }}
+                                    animate={{ scale: 1, opacity: 1 }}
+                                    transition={{
+                                      duration: 0.15,
+                                      ease: "easeOut",
+                                    }}
+                                    className="w-6 text-center text-sm font-bold tabular-nums text-foreground"
+                                    aria-live="polite"
+                                  >
+                                    {quantity}
+                                  </motion.span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateQuantity(article.key, 1)
+                                    }
+                                    disabled={quantity >= ITEM_QUANTITY_MAX}
+                                    aria-label={t("guest.quantityIncrease", {
+                                      item: articleName,
+                                    })}
+                                    className="flex size-11 items-center justify-center rounded-full text-foreground/75 outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/35 disabled:opacity-40"
+                                  >
+                                    <Plus
+                                      className="size-4"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </div>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => updateQuantity(article.key, 1)}
+                                aria-label={t("guest.quantityIncrease", {
+                                  item: articleName,
+                                })}
+                                className="ml-auto inline-flex h-12 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-xs font-semibold text-foreground outline-none transition-colors hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/35"
+                              >
+                                <Plus className="size-4" aria-hidden="true" />
+                                {t("guest.add")}
+                              </button>
+                            )}
+                          </div>
+                        </motion.li>
+                      );
+                    })}
+                  </ul>
+                </div>
 
                 <div className="sticky bottom-4 z-20 mt-5 flex items-center gap-3 rounded-[24px] border border-border/80 bg-card/95 p-3.5 pl-4 shadow-float backdrop-blur">
                   <div className="min-w-0 flex-1">
@@ -515,13 +590,18 @@ export function GuestExperience() {
                         key={line.articleKey}
                         className="flex items-center gap-3 py-3"
                       >
-                        <span className="inline-flex h-7 min-w-8 items-center justify-center rounded-full bg-primary-soft px-2 text-xs font-bold text-primary">
+                        <ArticleIcon
+                          articleKey={line.articleKey}
+                          className="size-9 rounded-xl bg-secondary/80 text-foreground/70"
+                          iconClassName="size-4"
+                        />
+                        <span className="min-w-0 flex-1 break-words text-sm font-medium text-foreground">
+                          {localize(line.name, locale)}
+                        </span>
+                        <span className="inline-flex h-7 min-w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft px-2 text-xs font-bold text-primary">
                           {t("guest.unitQuantity", {
                             quantity: line.quantity,
                           })}
-                        </span>
-                        <span className="text-sm font-medium text-foreground">
-                          {localize(line.name, locale)}
                         </span>
                       </li>
                     ))}

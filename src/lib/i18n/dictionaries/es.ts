@@ -93,6 +93,7 @@ export const es: Dictionary = {
   "guest.selectItemsTitle": "Elige los artículos",
   "guest.selectItemsSubtitle": "Ajusta las cantidades de lo que necesitas.",
   "guest.add": "Añadir",
+  "guest.selected": "Seleccionado",
   "guest.quantityDecrease": "Disminuir cantidad de {item}",
   "guest.quantityIncrease": "Aumentar cantidad de {item}",
   "guest.continue": "Continuar",

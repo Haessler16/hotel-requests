@@ -1,8 +1,8 @@
 # Galería de capturas
 
-21 capturas tomadas sobre el build de producción (`pnpm build` + `pnpm start`) con Chrome headless vía Playwright, en escritorio (1440×900) y móvil (390×844), con datos del seed en pt-BR salvo las capturas en español e inglés. Los datos mostrados son ficticios.
+25 capturas tomadas sobre el build de producción (`pnpm build` + `pnpm start`) con Chrome headless vía Playwright, en móvil (390×844), tablet (768×1024) y escritorio (1440×900), con datos del seed en pt-BR salvo las capturas en español e inglés. Los datos mostrados son ficticios.
 
-> Las capturas son de la Ficha 01 (datos mock). Para regenerarlas se usó un script temporal de QA fuera del repositorio; no forma parte del entregable.
+> Las capturas de la **experiencia de huésped** (03–06, 18, 20 y 22–25) se regeneraron en la Ficha 04 con el grid responsive, la iconografía de departamentos/artículos y los estados de selección; el resto corresponde a la Ficha 01 (datos mock). Para regenerarlas se usó un script temporal de QA fuera del repositorio; no forma parte del entregable.
 
 ## Landing pública
 
@@ -16,11 +16,20 @@
 | | |
 | --- | --- |
 | ![Huésped · selección de departamento](03-guest-departments-mobile.png) | ![Huésped · selección de artículos](04-guest-items-mobile.png) |
-| **03 · Huésped · departamento** — cabecera del hotel demo y selección entre Governança, Manutenção y Serviço de Quarto. | **04 · Huésped · artículos** — catálogo efectivo del departamento con cantidades. |
+| **03 · Huésped · departamento (390 px)** — 1 columna con tarjetas horizontales, icono y color semántico por departamento. | **04 · Huésped · artículos (390 px)** — cabecera del departamento seleccionado; tarjetas con icono, nombre, descripción, `Selecionado` y stepper `− cantidad +`. |
 | ![Huésped · revisión](05-guest-review-mobile.png) | ![Huésped · confirmación](06-guest-success-mobile.png) |
-| **05 · Huésped · revisión** — resumen de ítems, nota opcional, prioridad urgente y envío. | **06 · Huésped · confirmación** — protocolo generado (`SR-1053`), estado inicial y acceso al seguimiento. |
-| ![Huésped · mis solicitudes en español](18-guest-es-mobile.png) | ![Huésped · mis solicitudes](20-guest-my-requests-mobile.png) |
-| **18 · Huésped en español** — el mismo flujo con el idioma cambiado a ES. | **20 · Huésped · minhas solicitações** — solicitudes de la habitación 304 con barra de progreso. |
+| **05 · Huésped · revisión** — departamento, icono por artículo, nombre y cantidad (`2×`), nota opcional, prioridad urgente y envío. | **06 · Huésped · confirmación** — protocolo generado (`SR-1053`), estado inicial y acceso al seguimiento. |
+| ![Huésped · artículos en español](18-guest-es-mobile.png) | ![Huésped · minhas solicitações](20-guest-my-requests-mobile.png) |
+| **18 · Huésped en español** — paso de artículos con la misma iconografía y textos traducidos (`Seleccionado`, `Añadir`, `Elegir`...). | **20 · Huésped · minhas solicitações** — de vuelta en el paso de departamento, la nueva solicitud `SR-1053` aparece en la lista con barra de progreso. |
+
+### Huésped en tablet y escritorio
+
+| | |
+| --- | --- |
+| ![Huésped · departamentos en tablet](22-guest-departments-tablet.png) | ![Huésped · artículos en tablet](23-guest-items-tablet.png) |
+| **22 · Huésped · departamento (768 px)** — 2 columnas con tarjetas verticales (icono arriba, flecha arriba a la derecha) y alturas equilibradas. | **23 · Huésped · artículos (768 px)** — 2 columnas de artículos con el mismo patrón de icono, descripción y controles de cantidad. |
+| ![Huésped · departamentos en escritorio](24-guest-departments-desktop.png) | ![Huésped · artículos en escritorio](25-guest-items-desktop.png) |
+| **24 · Huésped · departamento (1440 px)** — contenedor centrado de hasta 672 px con grid de 2 columnas. | **25 · Huésped · artículos (1440 px)** — grid de 2 columnas con estados seleccionados y no seleccionados diferenciados sin depender solo del color. |
 
 ## Panel departamental
 
@@ -61,7 +70,7 @@
 ## Cómo se generaron
 
 1. `pnpm build && pnpm start -- -p 3200` (build de producción).
-2. Playwright (Chromium/Chrome instalado) con viewport de escritorio o móvil según la captura, `deviceScaleFactor: 1`, `fullPage: true` y `scrollTo(0, 0)` antes de capturar para evitar artefactos de cabecera sticky.
+2. Playwright (Chromium/Chrome instalado) con viewport de móvil, tablet o escritorio según la captura y `deviceScaleFactor: 1.5` para las capturas de huésped de la Ficha 04, `scrollTo(0, 0)` y expansión del viewport a la altura completa del documento antes de capturar, para que las barras sticky (demo y resumen del pedido) queden en su posición natural sin artefactos de costura.
 3. Para las capturas en ES/EN se cambió el idioma desde el selector de la barra de demo antes de capturar; para la captura del reset se abrió el diálogo sin confirmar.
 
 Ver también [VALIDATION.md](../VALIDATION.md), [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md) y el [README](../../README.md).
