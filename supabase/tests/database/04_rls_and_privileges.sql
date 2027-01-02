@@ -1,10 +1,10 @@
 -- ============================================================================
 -- Ficha 02/03 · Pruebas 04: RLS activa, políticas y privilegios de cliente
 --
--- Actualizada en Ficha 03: las aserciones de "0 políticas / 0 grants /
+-- Actualizada en Ficha 05: las aserciones de "0 políticas / 0 grants /
 -- authenticated sin funciones" de la Ficha 02 se sustituyen por el estado
--- real de la Ficha 03 (17 tablas con RLS, 54 políticas explícitas, grants
--- acotados a authenticated y denegación total a anon/PUBLIC).
+-- real tras Fichas 03 y 05 (23 tablas con RLS, 75 políticas explícitas,
+-- grants acotados a authenticated y denegación total a anon/PUBLIC).
 -- ============================================================================
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -43,14 +43,14 @@ select is(
       and c.relkind in ('r', 'p')
       and c.relrowsecurity
   ),
-  17,
-  'RLS habilitado en las 17 tablas de public (12 de negocio + 5 de seguridad)'
+  23,
+  'RLS habilitado en las 23 tablas de public (12 de negocio + 5 de seguridad + 6 de catálogos F05)'
 );
 
 select is(
   (select count(*)::int from pg_policies where schemaname = 'public'),
-  54,
-  'existen 54 políticas RLS explícitas (Ficha 03)'
+  75,
+  'existen 75 políticas RLS explícitas (54 de Ficha 03 + 21 de Ficha 05)'
 );
 
 select is(
@@ -144,8 +144,8 @@ select is(
       and grantee = 'service_role'
       and privilege_type = 'SELECT'
   ),
-  20,
-  'service_role puede leer las 17 tablas y las 3 vistas de public'
+  26,
+  'service_role puede leer las 23 tablas y las 3 vistas de public'
 );
 
 select is(has_schema_privilege('anon', 'app', 'USAGE'), false,

@@ -170,7 +170,7 @@ select is(
   'la configuración efectiva de la propiedad demo mezcla override propio y herencia'
 );
 
--- Sin datos de catálogo fuera de alcance en el seed --------------------------
+-- Catálogos demo (Ficha 05) ---------------------------------------------------
 select is(
   (
     select count(*)::int
@@ -178,8 +178,8 @@ select is(
       'a1000000-0000-4000-8000-000000000001', null
     )
   ),
-  0,
-  'el resolver de catálogo demo devuelve vacío (sin catálogos sembrados)'
+  28,
+  'el resolver de catálogo demo devuelve los artículos activos heredados y propios'
 );
 
 select is(
@@ -188,8 +188,8 @@ select is(
     from public.catalogs
     where organization_id = 'a0000000-0000-4000-8000-000000000001'
   ),
-  0,
-  'el seed no crea catálogos'
+  6,
+  'el seed crea 3 catálogos de organización y 3 de propiedad'
 );
 
 select is(
@@ -198,8 +198,8 @@ select is(
     from public.articles
     where organization_id = 'a0000000-0000-4000-8000-000000000001'
   ),
-  0,
-  'el seed no crea artículos'
+  29,
+  'el seed crea 28 artículos de organización y 1 artículo propio de la propiedad'
 );
 
 select * from finish();

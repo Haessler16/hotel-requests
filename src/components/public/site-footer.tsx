@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { BrandMark } from "@/components/shared/brand-mark";
 import { useI18n } from "@/lib/i18n/provider";
 
@@ -15,7 +17,15 @@ export function SiteFooter() {
             {t("brand.product")} · {t("brand.name")}
           </span>
         </p>
-        <p className="max-w-xl sm:text-right">{t("landing.footerNote")}</p>
+        <div className="flex flex-col gap-1 sm:items-end">
+          <p className="max-w-xl sm:text-right">{t("landing.footerNote")}</p>
+          <Link
+            href="/login"
+            className="w-fit rounded-full font-semibold text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/35"
+          >
+            {t("landing.staffAccess")}
+          </Link>
+        </div>
       </div>
     </footer>
   );

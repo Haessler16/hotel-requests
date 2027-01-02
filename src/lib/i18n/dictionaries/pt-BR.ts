@@ -278,6 +278,282 @@ export const ptBR = {
     "Manifesto e arquitetura preparados; Web Push fica para uma próxima etapa.",
   "landing.footerNote":
     "Ficha 01 · Fundação, arquitetura e protótipo visual — dados mock, sem backend real.",
+  "landing.staffAccess": "Acesso da equipe",
+
+  "roles.platform_owner": "Proprietário da plataforma",
+  "roles.organization_admin": "Administração da organização",
+  "roles.operations_admin": "Operações da propriedade",
+  "roles.reception": "Recepção",
+  "roles.department_admin": "Administração de departamento",
+  "roles.operator": "Operador",
+
+  "login.eyebrow": "Acesso da equipe",
+  "login.title": "Entrar no painel",
+  "login.subtitle":
+    "Use seu e-mail e senha de staff para gerenciar catálogos, serviços e menus.",
+  "login.email": "E-mail",
+  "login.emailPlaceholder": "voce@hotel.com",
+  "login.password": "Senha",
+  "login.passwordPlaceholder": "Sua senha",
+  "login.submit": "Entrar",
+  "login.submitting": "Entrando...",
+  "login.back": "Voltar ao início",
+  "login.demoTitle": "Contas de demonstração (ambiente local)",
+  "login.demoHint": "Senha comum: {password}",
+  "login.error.auth_required": "Faça login para continuar.",
+  "login.error.account_disabled": "Sua conta está desativada. Fale com um administrador.",
+  "login.error.auth_not_configured":
+    "O acesso ao painel não está configurado neste ambiente.",
+  "login.error.auth_unavailable":
+    "Não foi possível validar sua sessão agora. Tente novamente.",
+  "login.error.invalid_input": "Informe um e-mail válido e sua senha.",
+  "login.error.invalid_credentials": "E-mail ou senha incorretos.",
+  "login.error.disabled_account": "Sua conta está desativada.",
+  "login.error.rate_limited": "Muitas tentativas. Aguarde um momento.",
+  "login.error.email_not_confirmed": "Confirme seu e-mail antes de entrar.",
+  "login.error.unknown": "Não foi possível entrar. Tente novamente.",
+
+  "staff.shell.nav": "Navegação do painel",
+  "staff.shell.overview": "Visão geral",
+  "staff.shell.catalogs": "Catálogos",
+  "staff.shell.signOut": "Sair",
+  "staff.shell.signingOut": "Saindo...",
+  "staff.loading": "Carregando painel...",
+  "staff.redirecting": "Redirecionando para o login...",
+  "staff.unconfiguredTitle": "Painel não configurado",
+  "staff.unconfiguredBody":
+    "Defina NEXT_PUBLIC_SUPABASE_URL e NEXT_PUBLIC_SUPABASE_ANON_KEY para usar o painel da equipe.",
+  "staff.overview.eyebrow": "Painel da equipe",
+  "staff.overview.title": "Visão geral",
+  "staff.overview.subtitle":
+    "Sua sessão e os acessos disponíveis neste hotel.",
+  "staff.overview.profile": "Seu perfil",
+  "staff.overview.roles": "Papéis ativos",
+  "staff.overview.properties": "Propriedades acessíveis",
+  "staff.overview.departments": "Departamentos autorizados",
+  "staff.overview.noRoles": "Nenhum papel ativo.",
+  "staff.overview.noProperties": "Nenhuma propriedade acessível.",
+  "staff.overview.noDepartments": "Nenhum departamento autorizado.",
+  "staff.overview.manageCatalogs": "Gerenciar catálogos",
+  "staff.overview.readOnlyCatalogs": "Consultar catálogos",
+  "staff.overview.sessionNote":
+    "A segurança é aplicada no PostgreSQL (RLS e RPCs): os botões apenas refletem suas permissões.",
+
+  "catalogAdmin.eyebrow": "Administração",
+  "catalogAdmin.title": "Catálogos, serviços e menus",
+  "catalogAdmin.subtitle":
+    "Escolha a propriedade e o departamento para gerenciar itens, categorias, variantes e disponibilidade.",
+  "catalogAdmin.propertyLabel": "Propriedade",
+  "catalogAdmin.propertyPlaceholder": "Selecione uma propriedade",
+  "catalogAdmin.noProperties":
+    "Nenhuma propriedade disponível para sua conta.",
+  "catalogAdmin.noDepartments":
+    "Nenhum departamento autorizado nesta propriedade.",
+  "catalogAdmin.loading": "Carregando catálogo...",
+  "catalogAdmin.refresh": "Atualizar",
+  "catalogAdmin.departmentTabsLabel": "Departamentos da propriedade",
+  "catalogAdmin.countActive": "{count} ativos",
+  "catalogAdmin.countUnavailable": "{count} indisponíveis",
+  "catalogAdmin.manageAllowed": "Você pode editar este departamento",
+  "catalogAdmin.readOnly": "Somente leitura",
+  "catalogAdmin.readOnlyHint":
+    "Seu perfil pode consultar este catálogo, mas não alterá-lo.",
+  "catalogAdmin.currencyNote": "Moeda da propriedade: {currency}",
+  "catalogAdmin.loadError":
+    "Não foi possível carregar o catálogo. Tente novamente.",
+  "catalogAdmin.notConfigured": "Supabase não está configurado neste ambiente.",
+  "catalogAdmin.origin.organization": "Herdado da organização",
+  "catalogAdmin.origin.property_customized": "Personalizado pela propriedade",
+  "catalogAdmin.origin.property": "Próprio da propriedade",
+  "catalogAdmin.origin.property_disabled": "Desativado nesta propriedade",
+  "catalogAdmin.status.active": "Ativo",
+  "catalogAdmin.status.inactive": "Inativo",
+  "catalogAdmin.status.available": "Disponível",
+  "catalogAdmin.status.unavailable": "Indisponível",
+  "catalogAdmin.status.unavailableUntil": "Indisponível até {date}",
+  "catalogAdmin.type.service": "Serviço",
+  "catalogAdmin.type.maintenance": "Manutenção",
+  "catalogAdmin.unit.unit": "unidade",
+  "catalogAdmin.unit.serving": "porção",
+  "catalogAdmin.unit.bottle": "garrafa",
+  "catalogAdmin.unit.person": "pessoa",
+  "catalogAdmin.unit.kit": "kit",
+  "catalogAdmin.qtyRange": "Entre {min} e {max} {unit}",
+  "catalogAdmin.prepTime": "Preparo: {minutes} min",
+  "catalogAdmin.noPrice": "Sem preço",
+  "catalogAdmin.optionsSummary": "{variants} variantes · {addons} complementos",
+  "catalogAdmin.noOptions": "Sem variantes ou complementos",
+  "catalogAdmin.category": "Categoria",
+  "catalogAdmin.noCategory": "Sem categoria",
+  "catalogAdmin.unavailableReason": "Motivo: {reason}",
+  "catalogAdmin.itemsTitle": "Itens do catálogo",
+  "catalogAdmin.itemsSubtitle":
+    "Ative, desative, ordene e edite os itens deste departamento.",
+  "catalogAdmin.newArticle": "Novo item",
+  "catalogAdmin.newCategory": "Nova categoria",
+  "catalogAdmin.emptyTitle": "Nenhum item neste departamento",
+  "catalogAdmin.emptyBody":
+    "Adicione um item ou ajuste os filtros de categoria.",
+  "catalogAdmin.emptyCategoryTitle": "Nenhum item nesta categoria",
+  "catalogAdmin.emptyCategoryBody":
+    "Escolha outra categoria ou adicione um item a esta.",
+  "catalogAdmin.edit": "Editar",
+  "catalogAdmin.activate": "Ativar",
+  "catalogAdmin.deactivate": "Desativar",
+  "catalogAdmin.availability": "Disponibilidade",
+  "catalogAdmin.moveUp": "Mover para cima",
+  "catalogAdmin.moveDown": "Mover para baixo",
+  "catalogAdmin.rowActions": "Ações de {name}",
+  "catalogAdmin.articleSaved": "Item salvo.",
+  "catalogAdmin.categorySaved": "Categoria salva.",
+  "catalogAdmin.toggleSuccess": "Estado atualizado.",
+  "catalogAdmin.orderSuccess": "Ordem atualizada.",
+  "catalogAdmin.availabilitySaved": "Disponibilidade atualizada.",
+  "catalogAdmin.imageUploaded": "Imagem enviada.",
+  "catalogAdmin.actionError": "Não foi possível concluir a ação.",
+  "catalogAdmin.error.forbidden":
+    "Seu perfil não tem permissão para esta ação.",
+  "catalogAdmin.error.duplicate_key":
+    "Já existe um registro com essa chave.",
+  "catalogAdmin.error.invalid": "Verifique os dados informados.",
+  "catalogAdmin.error.not_found": "O registro não foi encontrado.",
+  "catalogAdmin.error.upload_failed": "Não foi possível enviar a imagem.",
+  "catalogAdmin.error.not_configured":
+    "Supabase não está configurado neste ambiente.",
+  "catalogAdmin.error.unknown":
+    "Ocorreu um erro inesperado. Tente novamente.",
+  "catalogAdmin.validation.required": "Preencha os campos obrigatórios.",
+  "catalogAdmin.validation.invalid_key":
+    "Use uma chave estável: letras minúsculas, números e _, começando por letra (2–60).",
+  "catalogAdmin.validation.invalid_number":
+    "Informe um número inteiro válido.",
+  "catalogAdmin.validation.invalid_money":
+    "Informe um valor decimal válido (até 2 casas) ou deixe em branco.",
+  "catalogAdmin.validation.invalid_range":
+    "Valor fora do intervalo permitido.",
+  "catalogAdmin.validation.invalid_selection_limits":
+    "Os limites de seleção são inválidos.",
+  "catalogAdmin.validation.required_needs_min":
+    "Grupo obrigatório exige mínimo de 1 seleção.",
+  "catalogAdmin.validation.optional_needs_zero":
+    "Grupo opcional exige mínimo 0.",
+  "catalogAdmin.validation.active_needs_option":
+    "Grupo ativo precisa de pelo menos uma opção.",
+  "catalogAdmin.validation.max_exceeds_options":
+    "O máximo não pode exceder o número de opções.",
+  "catalogAdmin.validation.duplicate_key": "Chave duplicada.",
+  "catalogAdmin.validation.image_required": "Selecione um arquivo de imagem.",
+  "catalogAdmin.validation.image_type":
+    "Formato inválido. Use JPG, PNG, WebP ou AVIF.",
+  "catalogAdmin.validation.image_size":
+    "A imagem deve ter no máximo 2 MB.",
+  "catalogAdmin.categoriesTitle": "Categorias do menu",
+  "catalogAdmin.categoriesSubtitle":
+    "Organize os produtos do Serviço de Quarto. Personalizações valem só para esta propriedade.",
+  "catalogAdmin.allCategories": "Todas",
+  "catalogAdmin.categoryCount": "{count} itens",
+  "catalogAdmin.emptyCategories": "Nenhuma categoria cadastrada",
+  "catalogAdmin.emptyCategoriesHint":
+    "Crie categorias para organizar o menu desta propriedade.",
+  "catalogAdmin.categoryActions": "Ações da categoria {name}",
+  "catalogAdmin.categoryEditInheritedHint":
+    "Ao editar uma categoria herdada, criamos uma personalização local sem alterar a organização.",
+  "catalogAdmin.articleInheritedHint":
+    "Este item é herdado da organização. Suas alterações serão salvas como personalização desta propriedade.",
+  "catalogAdmin.categoryDialog.newTitle": "Nova categoria",
+  "catalogAdmin.categoryDialog.editTitle": "Editar categoria",
+  "catalogAdmin.categoryDialog.subtitle":
+    "Nome interno, nome visível ao hóspede, traduções, imagem e ordem.",
+  "catalogAdmin.dialog.key": "Chave estável",
+  "catalogAdmin.dialog.keyHint":
+    "Usada em integrações e para herança; não muda depois de criada.",
+  "catalogAdmin.dialog.internalName": "Nome interno",
+  "catalogAdmin.dialog.guestName": "Nome para o hóspede",
+  "catalogAdmin.dialog.name": "Nome",
+  "catalogAdmin.dialog.nameTranslations": "Traduções do nome",
+  "catalogAdmin.dialog.description": "Descrição",
+  "catalogAdmin.dialog.descriptionTranslations": "Traduções da descrição",
+  "catalogAdmin.dialog.localePt": "pt-BR (padrão)",
+  "catalogAdmin.dialog.localeEs": "Espanhol (es)",
+  "catalogAdmin.dialog.localeEn": "Inglês (en)",
+  "catalogAdmin.dialog.sortOrder": "Ordem",
+  "catalogAdmin.dialog.image": "Imagem",
+  "catalogAdmin.dialog.imageUrl": "URL da imagem",
+  "catalogAdmin.dialog.imageUrlPlaceholder": "https://...",
+  "catalogAdmin.dialog.imageUpload": "Enviar imagem",
+  "catalogAdmin.dialog.imageUploading": "Enviando...",
+  "catalogAdmin.dialog.imageRemove": "Remover imagem",
+  "catalogAdmin.dialog.imageHint":
+    "Opcional. JPG, PNG, WebP ou AVIF até 2 MB. Sem imagem, o item usa o ícone do catálogo.",
+  "catalogAdmin.dialog.imagePreview": "Prévia da imagem",
+  "catalogAdmin.articleDialog.newTitle": "Novo item",
+  "catalogAdmin.articleDialog.editTitle": "Editar item",
+  "catalogAdmin.articleDialog.subtitle":
+    "Dados internos, textos para o hóspede, preço, limites e opções.",
+  "catalogAdmin.dialog.itemType": "Tipo",
+  "catalogAdmin.dialog.unit": "Unidade",
+  "catalogAdmin.dialog.minQuantity": "Quantidade mínima",
+  "catalogAdmin.dialog.maxQuantity": "Quantidade máxima",
+  "catalogAdmin.dialog.price": "Preço ({currency})",
+  "catalogAdmin.dialog.pricePlaceholder": "Opcional, ex.: 28.00",
+  "catalogAdmin.dialog.staffDescription": "Descrição interna / equipe",
+  "catalogAdmin.dialog.prepMinutes": "Tempo de preparo (min)",
+  "catalogAdmin.dialog.guestInfo": "Informação extra ao hóspede",
+  "catalogAdmin.dialog.category": "Categoria",
+  "catalogAdmin.dialog.noCategoryOption": "Sem categoria",
+  "catalogAdmin.dialog.guestNameHint":
+    "Se vazio, o nome interno é exibido ao hóspede.",
+  "catalogAdmin.dialog.advanced": "Variantes e complementos",
+  "catalogAdmin.dialog.advancedHint":
+    "Opcional. Configure grupos obrigatórios ou opcionais com limites de seleção e ajustes de preço.",
+  "catalogAdmin.dialog.optionsNewHint":
+    "Salve o item primeiro para configurar variantes e complementos.",
+  "catalogAdmin.dialog.variants": "Variantes",
+  "catalogAdmin.dialog.addons": "Complementos",
+  "catalogAdmin.dialog.addVariantGroup": "Adicionar grupo de variantes",
+  "catalogAdmin.dialog.addAddonGroup": "Adicionar grupo de complementos",
+  "catalogAdmin.dialog.noVariantGroups":
+    "Nenhum grupo de variantes configurado.",
+  "catalogAdmin.dialog.noAddonGroups":
+    "Nenhum grupo de complementos configurado.",
+  "catalogAdmin.dialog.groupKey": "Chave do grupo",
+  "catalogAdmin.dialog.groupName": "Nome do grupo",
+  "catalogAdmin.dialog.groupDescription": "Descrição do grupo",
+  "catalogAdmin.dialog.groupRequired": "Obrigatório",
+  "catalogAdmin.dialog.groupMin": "Mín.",
+  "catalogAdmin.dialog.groupMax": "Máx.",
+  "catalogAdmin.dialog.groupActive": "Grupo ativo",
+  "catalogAdmin.dialog.groupOriginOrg":
+    "Grupo da organização (personalizado nesta propriedade)",
+  "catalogAdmin.dialog.removeGroup": "Remover grupo",
+  "catalogAdmin.dialog.addOption": "Adicionar opção",
+  "catalogAdmin.dialog.noOptions": "Nenhuma opção neste grupo.",
+  "catalogAdmin.dialog.optionKey": "Chave da opção",
+  "catalogAdmin.dialog.optionName": "Nome da opção",
+  "catalogAdmin.dialog.optionPriceVariant": "Ajuste de preço ({currency})",
+  "catalogAdmin.dialog.optionPriceAddon": "Preço ({currency})",
+  "catalogAdmin.dialog.optionAvailable": "Disponível",
+  "catalogAdmin.dialog.optionActive": "Ativa",
+  "catalogAdmin.dialog.removeOption": "Remover opção",
+  "catalogAdmin.dialog.save": "Salvar",
+  "catalogAdmin.dialog.saving": "Salvando...",
+  "catalogAdmin.availabilityDialog.title": "Disponibilidade do item",
+  "catalogAdmin.availabilityDialog.subtitle":
+    "Ativo controla se o item existe no catálogo; disponível controla se pode ser pedido agora.",
+  "catalogAdmin.availabilityDialog.toggleLabel": "Disponível para pedidos",
+  "catalogAdmin.availabilityDialog.available": "Disponível",
+  "catalogAdmin.availabilityDialog.unavailable":
+    "Indisponível temporariamente",
+  "catalogAdmin.availabilityDialog.reason": "Motivo (opcional)",
+  "catalogAdmin.availabilityDialog.reasonPlaceholder":
+    "Ex.: sem estoque, cozinha fechada...",
+  "catalogAdmin.availabilityDialog.until": "Indisponível até (opcional)",
+  "catalogAdmin.availabilityDialog.untilHint":
+    "Horário local. Deixe em branco para indisponibilidade sem data de fim.",
+  "catalogAdmin.availabilityDialog.historyNote":
+    "Cada alteração fica registrada no histórico de disponibilidade; o item e suas configurações não são excluídos.",
+  "catalogAdmin.availabilityDialog.save": "Atualizar disponibilidade",
+  "catalogAdmin.availabilityDialog.noExpiry": "Sem prazo definido",
 } as const;
 
 export type TranslationKey = keyof typeof ptBR;

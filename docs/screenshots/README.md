@@ -1,8 +1,8 @@
 # Galería de capturas
 
-25 capturas tomadas sobre el build de producción (`pnpm build` + `pnpm start`) con Chrome headless vía Playwright, en móvil (390×844), tablet (768×1024) y escritorio (1440×900), con datos del seed en pt-BR salvo las capturas en español e inglés. Los datos mostrados son ficticios.
+38 capturas tomadas sobre el build de producción (`pnpm build` + `pnpm start`) con Chrome headless vía Playwright, en móvil (390×844), tablet (768×1024) y escritorio (1440×900), con datos del seed en pt-BR salvo las capturas en español e inglés. Los datos mostrados son ficticios.
 
-> Las capturas de la **experiencia de huésped** (03–06, 18, 20 y 22–25) se regeneraron en la Ficha 04 con el grid responsive, la iconografía de departamentos/artículos y los estados de selección; el resto corresponde a la Ficha 01 (datos mock). Para regenerarlas se usó un script temporal de QA fuera del repositorio; no forma parte del entregable.
+> Las capturas de la **experiencia de huésped** (03–06, 18, 20 y 22–25) se regeneraron en la Ficha 04 con el grid responsive, la iconografía de departamentos/artículos y los estados de selección. Las capturas 26–38 son de la **Ficha 05**: panel de staff (`/login`, `/app`, `/app/catalogs`) contra el **stack local completo de Supabase** (Auth/PostgREST/Storage) con el seed de desarrollo. La captura 26 no muestra la lista de cuentas demo porque el build de producción no las incluye (solo se listan con `NODE_ENV=development`). El resto (01–02, 07–17, 19, 21) corresponde a la Ficha 01 (datos mock). Para regenerarlas se usó un script temporal de QA fuera del repositorio; no forma parte del entregable.
 
 ## Landing pública
 
@@ -67,10 +67,29 @@
 | ![Diálogo de confirmación de reset](21-reset-dialog-desktop.png) | |
 | **21 · Restablecer datos demo** — diálogo de confirmación del reset; barra superior con navegación, indicador DEMO, selector de idioma, campana y reset. | |
 
+## Panel de staff y administración de catálogos (Ficha 05)
+
+| | |
+| --- | --- |
+| ![Login de staff](26-login-desktop.png) | ![Resumen de staff](27-staff-overview-desktop.png) |
+| **26 · Login de staff (escritorio)** — email y contraseña; el panel de cuentas demo solo aparece con `NODE_ENV=development`. | **27 · Resumen de staff** — perfil, roles activos, propiedades accesibles, departamentos autorizados y acceso a catálogos. |
+| ![Catálogo de gobernanza](28-catalog-admin-governance-desktop.png) | ![Catálogo de mantenimiento](29-catalog-admin-maintenance-desktop.png) |
+| **28 · Catálogo de Gobernanza** — pestañas por departamento, categorías y artículos con badges de origen/estado/disponibilidad; incluye artículos propios, personalizados y desactivados localmente. | **29 · Catálogo de Mantenimiento** — listado heredado de la organización con acciones Editar, Disponibilidade, Ativar/Desativar y Mover. |
+| ![Menú de room service](30-catalog-admin-room-service-desktop.png) | ![Catálogo filtrado por categoría](31-catalog-admin-filtered-desktop.png) |
+| **30 · Menú de Servicio de Cuarto** — categorías del menú (org + override local «Bebidas geladas») y artículos con precio, variantes/complementos y disponibilidad. | **31 · Catálogo filtrado por categoría** — filtro de categoría aplicado con contador de artículos. |
+| ![Diálogo de artículo](32-catalog-article-dialog-desktop.png) | ![Diálogo de variantes y complementos](33-catalog-options-dialog-desktop.png) |
+| **32 · Diálogo de artículo** — campos de huésped/equipo, traducciones es/en, categoría, tipo/unidad, cantidades, precio, preparación, imagen y variantes/complementos. | **33 · Diálogo de opciones** — grupos de variantes y complementos con obligatoriedad, mín./máx., opciones, ajuste/price y disponibilidad. |
+| ![Diálogo de disponibilidad](34-catalog-availability-dialog-desktop.png) | ![Diálogo de categoría](35-catalog-category-dialog-desktop.png) |
+| **34 · Disponibilidad** — toggle «Disponível para pedidos», motivo, fecha «Indisponível até» y nota de histórico append-only. | **35 · Diálogo de categoría** — alta/edición de categoría local (clave, nombre interno/visible, traducciones, descripción, orden, imagen, activa). |
+| ![Panel en español](36-catalog-admin-es-desktop.png) | ![Panel en modo solo lectura](37-catalog-admin-read-only-desktop.png) |
+| **36 · Panel en español** — interfaz y textos traducidos, manteniendo el contenido del catálogo. | **37 · Modo solo lectura (operador)** — usuario `operator` con acceso limitado a su departamento y acciones de escritura ocultas. |
+| ![Panel en móvil](38-catalog-admin-mobile.png) | |
+| **38 · Panel de catálogos en móvil (390 px)** — selector de propiedad, pestañas, categorías y lista de artículos apilados sin scroll horizontal. | |
+
 ## Cómo se generaron
 
-1. `pnpm build && pnpm start -- -p 3200` (build de producción).
-2. Playwright (Chromium/Chrome instalado) con viewport de móvil, tablet o escritorio según la captura y `deviceScaleFactor: 1.5` para las capturas de huésped de la Ficha 04, `scrollTo(0, 0)` y expansión del viewport a la altura completa del documento antes de capturar, para que las barras sticky (demo y resumen del pedido) queden en su posición natural sin artefactos de costura.
-3. Para las capturas en ES/EN se cambió el idioma desde el selector de la barra de demo antes de capturar; para la captura del reset se abrió el diálogo sin confirmar.
+1. `pnpm build && pnpm start -- -p 3200` (build de producción de las Fichas 01–04). Para las capturas 26–38 se usó `pnpm exec next start -p 3100` con el stack local completo de Supabase (`supabase start`: Auth/PostgREST/Storage en `127.0.0.1:54321`) y un `.env.local` local no versionado con `NEXT_PUBLIC_SUPABASE_URL` y la clave `anon` local, tras `supabase db reset` para partir del seed limpio.
+2. Playwright (Chromium/Chrome instalado) con viewport de móvil, tablet o escritorio según la captura y `deviceScaleFactor: 1.5` para las capturas de huésped de la Ficha 04 y todas las de F05; `scrollTo(0, 0)` y expansión del viewport a la altura completa del documento antes de capturar, para que las barras sticky queden en su posición natural sin artefactos de costura.
+3. Para las capturas en ES/EN se cambió el idioma desde el selector de la barra de demo (F01–F04) o del panel i18n (F05) antes de capturar; para la captura del reset se abrió el diálogo sin confirmar. Las capturas 26–38 inician sesión con las cuentas demo del seed (`gestor@` para el panel completo y `operador@` para el modo solo lectura), navegan a `/app/catalogs` y abren los diálogos sin guardar.
 
-Ver también [VALIDATION.md](../VALIDATION.md), [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md) y el [README](../../README.md).
+Ver también [VALIDATION.md](../VALIDATION.md), [CATALOGS.md](../catalogs/CATALOGS.md), [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md) y el [README](../../README.md).

@@ -1,10 +1,12 @@
 # Decisiones de arquitectura (ADRs)
 
-Registro de las decisiones técnicas tomadas para las Fichas 01, 02 y 03, con su contexto y consecuencias. El formato es deliberadamente breve; cada ADR enlaza al código o documento relevante.
+Registro de las decisiones técnicas tomadas para las Fichas 01–05, con su contexto y consecuencias. El formato es deliberadamente breve; cada ADR enlaza al código o documento relevante.
 
 - **Ficha 01**: ADR-001 a ADR-014 (prototipo Next.js, dominio, mocks, i18n, PWA, alcance sin backend).
 - **Ficha 02**: ADR-015 a ADR-021 (modelo de datos PostgreSQL/Supabase local, multi-tenancy, herencia, catálogos base, departamentos, RLS restrictiva, borrado/seed).
 - **Ficha 03**: ADR-022 a ADR-027 (Supabase Auth + sesión SSR/proxy, identidades/membresías/roles relacionales y platform owner privilegiado, helpers/RPCs de autorización auditadas, 54 políticas RLS + auditoría append-only, separación frontend auth/autorización/navegación/datos, preparación de huéspedes).
+- **Ficha 04**: ADR-028 (mejora visual de la experiencia de huésped: grid responsive por container queries, iconografía de departamentos/artículos y accesibilidad de selección).
+- **Ficha 05**: ADR-029 a ADR-036 (dominio de catálogos, i18n JSONB validado, precios/unidades, categorías y opciones, disponibilidad con histórico append-only, imágenes en Storage, RLS/RPCs de catálogo y panel `/login` + `/app` + `/app/catalogs` con Supabase local).
 
 ---
 
@@ -289,7 +291,9 @@ Los errores de dominio usan `RepositoryError` con códigos técnicos (`INVALID_I
 - `src/lib/auth/config.ts` lee `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` de forma perezosa, rechaza URLs inválidas y rechaza una key cuyo JWT tenga `role: "service_role"`. `service_role` nunca va al navegador.
 - **No se crean páginas `/login` ni `/app/*`** en F03; el prefijo queda reservado y protegido para la integración/UI posterior. La protección de ruta **no** es autorización de negocio.
 
-**Consecuencias**: la demo y `pnpm build` siguen funcionando sin variables de entorno; `/app*` sin configuración redirige a `/login` (aún 404 tras el redirect). La autorización real sigue en PostgreSQL. Flujos reales de email/confirmación/refresh requieren levantar GoTrue/SMTP y no se probaron E2E en F03 (documentado en [VALIDATION.md](../VALIDATION.md)). Ver [AUTHENTICATION.md](../security/AUTHENTICATION.md).
+**Consecuencias**: la demo y `pnpm build` siguen funcionando sin variables de entorno; `/app*` sin configuración redirige a `/login` (aún 404 tras el redirect en F03). La autorización real sigue en PostgreSQL. Flujos reales de email/confirmación/refresh requieren levantar GoTrue/SMTP y no se probaron E2E en F03 (documentado en [VALIDATION.md](../VALIDATION.md)). Ver [AUTHENTICATION.md](../security/AUTHENTICATION.md).
+
+**Estado**: la Ficha 05 implementó `/login`, `/app` y `/app/catalogs` sobre las utilidades de F03 y añadió usuarios Auth demo al seed para probar el login contra el stack local completo (ADR-035/036). Siguen sin UI registro/confirmación/recuperación/cambio de contraseña.
 
 ---
 
@@ -350,6 +354,8 @@ Los errores de dominio usan `RepositoryError` con códigos técnicos (`INVALID_I
 
 **Consecuencias**: ocultar un enlace o botón nunca concede ni protege datos; las pruebas de seguridad son de base de datos, no de UI. La UI de auth/panel y la integración de repositorios quedan para una ficha posterior. Ver [OVERVIEW.md](OVERVIEW.md), [AUTHENTICATION.md](../security/AUTHENTICATION.md) y [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md).
 
+**Estado**: la separación de capas se mantiene; en F05 se añadieron `/login`, `/app` y `/app/catalogs` y la capa `src/modules/catalogs/admin-*` (ADR-036). La demo sigue sin importar esas capas y los repositorios mock siguen sin conectar.
+
 ---
 
 ## ADR-027: Preparación de huéspedes sin autenticación anónima ni tablas de estancia/solicitud en F03
@@ -365,19 +371,153 @@ Los errores de dominio usan `RepositoryError` con códigos técnicos (`INVALID_I
 
 ---
 
-## Preguntas abiertas para revisión
+## ADR-028: Experiencia de huésped showcase con grid responsive por container queries, iconografía y accesibilidad de selección (Ficha 04)
 
-Estas decisiones se tomaron para poder entregar las fichas coherentes; las ya resueltas en F03 se indican y se mantienen las pendientes para revisión antes de F04:
+**Contexto**: la demo de huésped de la Ficha 01 tenía una rejilla fija y sin iconos por artículo; la Ficha 04 pide mejorar la presentación responsive sin tocar mocks, dominio ni backend.
 
-1. **Tercer departamento**: ¿se confirma `room_service` (Serviço de Quarto / Servicio a la Habitación / Room Service) como departamento operativo, o el catálogo real de departamentos es otro (p. ej. conserjería, spa, restaurante)?
-2. **Avance de estados desde recepción**: hoy recepción solo visualiza y filtra; el avance vive en el panel departamental. ¿Debe recepción poder iniciar/avanzar estados o solo el departamento responsable?
-3. **Sesión del huésped**: ¿la identificación futura será por enlace/QR por habitación, código corto de estadía o login ligero? Afecta a la creación de solicitudes, a “mis solicitudes” y a RLS.
-4. **Alcance de los avisos generales**: ¿los avisos generales del hotel se gestionan por propiedad o por organización (cadena)? Hoy son notificaciones de propiedad visibles para todo el staff.
-5. **Política de transiciones**: ¿se mantiene el flujo lineal `pending → preparing → on_the_way → completed` sin retrocesos, o se permiten saltos/retrocesos con rol supervisor y auditoría?
-6. **Room service y estados**: la etiqueta final varía por departamento (“Entregue” / “Resolvido” / “Entregado”). ¿Se mantienen estas etiquetas contextuales o se prefiere un estado final único?
-7. **Membresías y platform owner** — *resuelta en F03*: se implementó un modelo relacional normalizado (`user_profiles`, `organization_memberships`, `property_memberships`, `role_assignments` con 6 roles, 4 alcances, múltiples asignaciones y flags explícitos) y `platform_owner` como asignación global solo por procedimiento privilegiado auditado. Ver ADR-023 y [ROLES_AND_PERMISSIONS.md](../security/ROLES_AND_PERMISSIONS.md). Queda abierto para revisión de producto: si `platform_owner` necesita operaciones adicionales (impersonación auditada, suscripciones, soporte con datos personales) más allá de las actuales.
-8. **Clave de departamento**: ¿se mantiene `governance` en SQL y se mapea `housekeeping` del mock en la futura capa de repositorios, o se alinea el mock al conectar? ¿Qué otros departamentos base habrá?
-9. **Contenido multiidioma**: la UI usa `LocalizedText` y la base guarda `text` por fila. ¿Tabla de traducciones por entidad+locale, columnas por idioma o JSONB validado?
-10. **Configuración pendiente**: ¿qué alcance tendrá `catalog.allow_property_overrides`? ¿Se necesita `currency` u otros ajustes como definiciones o columnas? ¿Se normaliza `room_type` en catálogo?
-11. **Datos de referencia y purga**: ¿los departamentos base y `setting_definitions` se promueven con migración de datos versionada (recomendado)? ¿Se requiere procedimiento administrativo auditado para purgar una organización suspendida?
-12. **Conexión del prototipo** — *parcialmente resuelta en F03*: se añadieron utilidades de auth/datos/autorización/navegación y el proxy `/app`, pero **no** se conectó la demo ni se crearon páginas `/login` o `/app` (ADR-026). Queda abierto: cuándo y con qué alcance se sustituyen los mocks por Supabase, cómo se migran los tipos mock (`LocalizedText`, `PropertySettings`, `housekeeping`) a los contratos SQL y en qué ficha se implementa la UI de auth/panel.
+**Decisión**:
+- Grid de departamentos (1 columna horizontal por debajo de 384 px de contenedor, 2 verticales desde 384 px) y de artículos (1 columna por debajo de 520 px, 2 desde 520 px) mediante **container queries** y `auto-rows-fr` para igualar alturas, sin toggle manual.
+- `src/config/article-icons.ts` mapea 16 claves estables de artículo a iconos Lucide con respaldo `Package`; `src/components/shared/article-icon.tsx` renderiza con búsqueda directa del mapa (sin crear componentes en render, para cumplir `react-hooks/static-components`).
+- Estados de selección no dependen solo del color: fondo/borde/icono invertido, check + etiqueta textual (`Selecionado`/`Seleccionado`/`Selected`), stepper con botones de 44×44 px y `aria-live="polite"`. Descripción seleccionada con contraste ≥4.5:1.
+- `DemoBar` se compacta a 360 px; `article-icons.ts` solo se usa en la demo (los catálogos F05 tienen su propio icono de presentación).
+
+**Consecuencias**: validado en 7 viewports (360, 390, 430, 480, 768, 1024, 1440) sin scroll horizontal; sin cambios en SQL, Supabase, auth ni mocks de dominio. Ver [VALIDATION.md](../VALIDATION.md#ficha-04--experiencia-del-huésped-grid-responsive-e-iconografía), [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md) y [OVERVIEW.md](OVERVIEW.md).
+
+---
+
+## ADR-029: Dominio de catálogos extendido en migraciones incrementales, con categorías y opciones propias de organización o propiedad
+
+**Contexto**: la Ficha 02 modeló `catalogs`, `articles` y `catalog_articles` con lo mínimo (nombre, descripción, imagen, disponibilidad JSONB, overrides de nombre/descripción/imagen/orden/estado). La Ficha 05 pide un sistema real de catálogos, servicios y menús: categorías (secciones de menú), artículos con tipo/unidad/cantidades/precio/tiempos/info al huésped, variantes y complementos, disponibilidad con motivo/fecha e imágenes.
+
+**Decisión**:
+- **Solo migraciones incrementales F05** (`20261231100000`, `...100100`, `...100200`); no se editó ninguna migración de F02/F03. Se conserva la jerarquía `organizations → properties → departments → property_departments` y el contrato legado `resolve_property_catalog(uuid, text)`.
+- Columnas nuevas en tablas existentes: `properties.currency`; en `catalogs` `guest_name`, mapas JSONB de traducción, `supported_locales`, `sort_order`, `settings`, `scope` generado; en `articles` `guest_name`, traducciones, `staff_description`, `item_type` (`service|maintenance`), `unit` (`unit|serving|bottle|person|kit`), `min_quantity`/`max_quantity` (1–999 ordenados), `price_amount numeric(12,2)` opcional (0–9 999 999,99), `prep_minutes` (0–1440), `guest_info`, `is_available` (default true), `unavailable_reason` (≤200), `unavailable_until`, `category_id` (`ON DELETE SET NULL`); en `catalog_articles` overrides equivalentes (incluido `category_id_override`, pares min/max ambos-o-ninguno) y `is_available_override`/motivo/fecha. Los overrides solo existen en filas locales; las filas de plantilla de la organización no admiten overrides.
+- Nuevas tablas: `catalog_categories` (org o propiedad; `key` `^[a-z][a-z0-9_]{1,59}$`, `internal_name`, nombre/traducciones, descripción ≤500, `image_url` ≤500, `sort_order` 0–10000, `is_active`, `metadata` ≤2048; única `(organization_id, property_id, department_id, key)` `NULLS NOT DISTINCT`; `key`/`scope` inmutables); `article_variant_groups`/`article_variants` y `article_addon_groups`/`article_addons` (org o propiedad; `key` única por grupo/artículo; flags `is_required`, `min_selections` 0–50, `max_selections` 1–50 con `max >= min`; variantes con `price_adjustment` firmado ±9 999 999,99, complementos con `price_amount` nullable 0–9 999 999,99; `is_active`/`is_available`; `scope` generado e inmutable); `catalog_availability_history` (append-only).
+- Triggers de integridad: categoría de artículo en la misma org y departamento y no de otra propiedad (`trg_articles_enforce_catalog_rules`); coherencia de `catalog_articles` y `category_id_override` (`trg_catalog_articles_enforce_rules`); grupos de org solo sobre artículos compartidos y grupos locales solo de su propiedad (`trg_article_variant_groups_rules`/`trg_article_addon_groups_rules`); inmutabilidad de `scope`/`key` en categorías, artículos y grupos/opciones.
+- `catalog.inherit_from_organization` (setting efectivo de F02) decide si la propiedad mezcla la plantilla de la org; `catalog.allow_property_overrides` sigue reservado.
+
+**Consecuencias**: las categorías y opciones amplían el catálogo sin duplicar la plantilla; la propiedad puede tener categorías/grupos propios (misma `key` reemplaza a la de org al resolver) y ocultar/desactivar localmente sin tocar la org. Ver [CATALOGS.md](../catalogs/CATALOGS.md), [SCHEMA.md](../database/SCHEMA.md) y `09_catalog_system.sql`.
+
+---
+
+## ADR-030: Contenido multiidioma con mapas JSONB `*_translations` validados y `pt-BR` base
+
+**Contexto**: la Ficha 02 dejó el contenido multiidioma como pregunta abierta (columna `text` por fila; `LocalizedText` en el mock). La Ficha 05 exige catálogos multiidioma (`pt-BR` por defecto, `es`, `en`) y que los textos de huésped/equipo se puedan traducir sin crear una tabla EAV por campo.
+
+**Decisión**:
+- Mantener el texto base en columnas `name`/`guest_name`/`description`/`staff_description` (idioma principal `pt-BR`) y añadir mapas JSONB `*_translations` (`name_translations`, `guest_name_translations`, `description_translations`, `name_translations_override`, etc.) con claves permitidas exclusivamente `pt-BR`, `es`, `en`.
+- Validar cada mapa en base de datos con `app.is_valid_i18n_map(value jsonb, max_len int)`: objeto JSON, claves solo de la lista, valores string no vacíos tras `btrim` y ≤`max_len`, tamaño total ≤4096 bytes. Aplicado en CHECK de `catalogs`, `articles`, `catalog_categories`, grupos/opciones y columnas override de `catalog_articles`.
+- Resolución en lectura con fallback: `locale` pedido → `pt-BR` del mapa → texto base. El panel usa `buildTranslationMap`/`resolveLocalized`; los resolvers devuelven tanto el texto base como los mapas.
+- `supported_locales text[]` en `catalogs` (subconjunto de `{pt-BR,es,en}`, 1–3) queda como metadato del catálogo; la UI permite editar es/en además del base pt-BR.
+
+**Consecuencias**: no se necesita tabla de traducciones para F05 y el coste de escritura es una fila; el límite de 3 idiomas y el validador evitan JSONB arbitrario. Si en el futuro se añaden más idiomas habrá que ampliar la función/CHECK en migración nueva. Ver [CATALOGS.md](../catalogs/CATALOGS.md) y [SCHEMA.md](../database/SCHEMA.md).
+
+---
+
+## ADR-031: Precio y moneda por propiedad; variantes con ajuste firmado y complementos con precio opcional
+
+**Contexto**: los catálogos incluyen servicios/menús con precios (p. ej. room service) y opciones que modifican el precio o se añaden. El mock no modelaba precios y la Ficha 02 no tenía moneda.
+
+**Decisión**:
+- `properties.currency text NOT NULL DEFAULT 'BRL'` con CHECK `^[A-Z]{3}$`; la moneda es de la propiedad y los resolvers la devuelven junto a cada artículo. No se almacena moneda por artículo.
+- `articles.price_amount numeric(12,2)` opcional (0–9 999 999,99, hasta 2 decimales) y `price_override_amount` local del mismo tipo; los importes se manejan como string decimal en la UI y se formatean con `Intl.NumberFormat(locale, { style: "currency", currency })`.
+- Variantes: `article_variants.price_adjustment numeric(12,2) NOT NULL DEFAULT 0` con rango firmado ±9 999 999,99 (puede restar o sumar). Complementos: `article_addons.price_amount numeric(12,2)` nullable 0–9 999 999,99.
+- Límites de selección en grupo: `is_required ⇒ min_selections ≥ 1`, `NOT is_required ⇒ min_selections = 0`, `1 ≤ max_selections ≤ 50`, `max ≥ min`; CHECK en tabla más validación en RPC y cliente (`validateSelectionLimits`): grupo activo requiere ≥1 opción y `max_selections ≤ nº opciones`. El precio final de un pedido futuro se calculará en servidor (F06), no en el cliente.
+
+**Consecuencias**: los precios son exactos en `numeric`, no en float; la UI valida formato/límites antes de enviar y la base/RPC son la autoridad. El importe total del pedido y la validación de selección (`assert_article_selection_valid`) quedan preparados para F06. Ver [CATALOGS.md](../catalogs/CATALOGS.md#4-rpcs-transaccionales-escritura).
+
+---
+
+## ADR-032: Disponibilidad con motivo/fecha, histórico append-only y escritura exclusiva por triggers `SECURITY DEFINER`
+
+**Contexto**: la Ficha 02 tenía `articles.availability` JSONB sin reglas ni historial. La Ficha 05 pide separar activo (catálogo) de disponible (pedidos), permitir no disponible temporal o programada y mantener trazabilidad sin exponer escritura directa.
+
+**Decisión**:
+- Campos de disponibilidad: `is_available` (default true), `unavailable_reason` ≤200, `unavailable_until timestamptz`; override local equivalente en `catalog_articles` (`is_available_override`, `unavailable_reason_override`, `unavailable_until_override`). Efectivo: `disponible = flag AND (unavailable_until IS NULL OR unavailable_until <= now())`.
+- Al reactivar (`is_available = true`) se limpian motivo y fecha; una fecha pasada se rechaza en RPC.
+- `catalog_availability_history` (id, org, property nullable, article, catalog nullable, `scope organization|property`, `is_available`, `reason`, `unavailable_until`, `changed_by`, `created_at`) registra cada cambio mediante triggers `AFTER INSERT/UPDATE` (`app.log_catalog_availability_change`, `SECURITY DEFINER`) sobre `articles` y `catalog_articles`; si los overrides son NULL se registra la disponibilidad efectiva del artículo. `EXECUTE` de la función de trigger es solo de `service_role`.
+- La tabla es **append-only**: `authenticated` solo tiene política `SELECT` acotada por `can_access_availability_history(article, property)`; no hay privilegios de INSERT/UPDATE/DELETE ni política anon.
+- La RPC `set_catalog_article_availability(catalog, article, is_available, reason, until)` encapsula el cambio según ámbito (org: artículo compartido; artículo propio; heredado: override local) y activa/desactiva sin sobrescribir otras personalizaciones. `set_catalog_article_active` y `set_catalog_article_sort_order` se separan para no pisar overrides.
+
+**Consecuencias**: el histórico no se puede falsificar ni modificar desde la API; los cambios de disponibilidad de la org y de una propiedad quedan diferenciados por `scope`/`property_id`. La UI muestra `Indisponível até {date}`. Ver [CATALOGS.md](../catalogs/CATALOGS.md), [INHERITANCE.md](../catalogs/INHERITANCE.md#25-disponibilidad-e-histórico) y `09_catalog_system.sql`.
+
+---
+
+## ADR-033: Imágenes de catálogo opcionales en Supabase Storage (bucket público de lectura, rutas por tenant/departamento), nunca Base64 en PostgreSQL
+
+**Contexto**: los artículos y categorías aceptan imagen opcional. Guardar binarios/Base64 en tablas degrada la base y complica CDN/caché; la Ficha 05 exige validar tipo/tamaño y respetar el aislamiento multi-tenant.
+
+**Decisión**:
+- `image_url` (y overrides) ≤500 caracteres, no vacío y sin prefijo `data:` (CHECK en base de datos y validación cliente). Se admite URL externa `https://…` o URL pública de Storage.
+- Bucket local `catalog-images` creado en migración: `public = true` (lectura pública necesaria para mostrar imágenes de catálogo), `file_size_limit = 2097152` (2 MiB), MIME `image/jpeg`, `image/png`, `image/webp`, `image/avif`.
+- 4 políticas en `storage.objects`: `catalog_images_select_public` (`SELECT TO public` con `bucket_id = 'catalog-images'`); `catalog_images_insert_authorized`, `catalog_images_update_authorized`, `catalog_images_delete_authorized` (`TO authenticated`) con `bucket_id = 'catalog-images'` y `can_manage_catalog_image_path(name)`.
+- Ruta obligatoria `org/{organization_uuid}/property/{property_uuid|shared}/department/{department_key}/{uuid}.{ext}`; `can_manage_catalog_image_path` parsea la ruta, valida UUID/segmentos y exige usuario activo + `can_manage_catalog` del ámbito; `property/shared` solo para administradores de la organización.
+- El panel valida en cliente (`validateImageFile`: tipo/tamaño) antes de subir con `upload(..., { upsert: false, cacheControl: "31536000" })`, obtiene la URL pública y la guarda en el formulario/campo `image_url`.
+
+**Consecuencias**: PostgreSQL solo almacena URLs; las imágenes quedan aisladas por ruta y rol de escritura, con lectura pública deliberada para catálogo. En producción habrá que revisar CDN, retención y posibles imágenes huérfanas al reemplazar una URL (no se borra el objeto automáticamente). Ver [IMAGES.md](../catalogs/IMAGES.md) y [RLS_POLICIES.md](../security/RLS_POLICIES.md).
+
+---
+
+## ADR-034: RPCs transaccionales, resolvers efectivos/admin y RLS específica para el dominio de catálogos
+
+**Contexto**: la personalización de artículos heredados, las opciones, la disponibilidad y el orden tienen que ser atómicas, respetar la herencia y no depender de múltiples escrituras del cliente. A la vez, la UI necesita leer también inactivos/deshabilitados para poder reactivarlos.
+
+**Decisión**:
+- **Resolvers** (lectura): se mantiene `resolve_property_catalog(uuid,text)`; se añaden `resolve_property_catalog_full` (campos completos, `is_available` calculado, `currency`, `options` jsonb, `origin`, `is_customized`), `resolve_property_categories` y `resolve_article_options` (efectivos, excluyen inactivos); y variantes de administración `resolve_property_catalog_admin`, `resolve_organization_catalog_admin`, `resolve_property_categories_admin`, `resolve_organization_categories_admin`, `resolve_article_options_admin` (incluyen inactivos y orígenes `property_disabled`).
+- **RPCs de escritura** (`SECURITY DEFINER`, `search_path = ''`, `EXECUTE` solo `authenticated`/`service_role`): `save_catalog_article_customization` (upsert de 22 overrides locales, nunca sobre catálogo de org ni artículo/categoría de otra propiedad, valida min/max y fecha futura), `set_catalog_article_availability`, `set_catalog_article_active`, `set_catalog_article_sort_order`, `save_article_option_groups` (reemplazo transaccional de grupos/opciones por ámbito con validación de límites/duplicados), `assert_article_selection_valid` (`SECURITY INVOKER`, para pedidos futuros).
+- **Helpers de autorización**: `can_access_catalog_article_scope`, `can_manage_catalog_article_scope`, `can_access_variant_group`, `can_manage_variant_group`, `can_access_addon_group`, `can_manage_addon_group`, `can_access_availability_history`, `can_manage_catalog_image_path`.
+- **RLS**: 4 políticas por tabla en `catalog_categories`, `article_variant_groups`, `article_variants`, `article_addon_groups`, `article_addons` (lectura/escritura separadas, `TO authenticated`, según ámbito org/propiedad/departamento); 1 política `SELECT` en `catalog_availability_history`. Todas las funciones nuevas `public` se revocan de `PUBLIC`/`anon` y se conceden explícitamente; las funciones `app` nuevas quedan sin `EXECUTE` para `PUBLIC`/`anon`.
+- El editor (`catalog-admin-workspace.tsx` + `admin-repository.ts`) asegura el catálogo local (`ensurePropertyCatalog`) antes de mutar un artículo heredado, conserva la instantánea de disponibilidad y traduce errores a códigos legibles.
+
+**Consecuencias**: las escrituras de catálogo son atómicas y auditables por ámbito; la plantilla de la organización no se modifica al personalizar una propiedad. La RLS cubre todas las tablas nuevas (75 políticas en `public` + 4 en Storage) y se prueba con pgTAP (`09`) y E2E de permisos. Ver [CATALOGS.md](../catalogs/CATALOGS.md) y [RLS_POLICIES.md](../security/RLS_POLICIES.md).
+
+---
+
+## ADR-035: Seed de desarrollo con usuarios Auth locales y catálogos demo idempotentes
+
+**Contexto**: para probar E2E el login y el panel `/app/catalogs` contra el stack local completo hace falta un conjunto demo reproducible con usuarios reales de GoTrue, perfiles, membresías, roles y catálogos de ejemplo, sin afectar a producción ni a la demo mock.
+
+**Decisión**:
+- `supabase/seed.sql` crea 6 usuarios `auth.users` con UUID deterministas (`d0000000-…0001..0006`), identidades en `auth.identities` y contraseña común `HotelRequests#2026`; las columnas de token (`confirmation_token`, `recovery_token`, `email_change_token_new`, `email_change`, `email_change_token_current`, `phone_change`, `phone_change_token`, `reauthentication_token`) se escriben explícitamente como `''` porque GoTrue v2.199 falla el login si son `NULL`.
+- Reparte roles: `gestor` → `organization_admin`; `operacoes` → `operations_admin`; `governanca`/`manutencao`/`roomservice` → `department_admin` de su departamento en Curitiba (`can_manage_operators = false`); `operador` → `operator` en `room_service` (`can_change_priority = false`).
+- Enlaza los IDs deterministas de la propiedad, departamentos y catálogos (`f1000000-…0001..0003` org; `…0101..0103` propiedad) con 29 artículos (28 org + `slippers` propio), 8 categorías (7 org de room service + override `drinks`), 4 grupos/10 variantes, 2 grupos/6 complementos, 30 filas de histórico y overrides locales (`amenities_kit` guest_name, `ironing_board` desactivado, `fruit_platter` no disponible con motivo, `orange_juice` a 16,00 BRL).
+- El seed es transaccional e idempotente (`ON CONFLICT DO UPDATE`/`DO NOTHING`), verificado con doble ejecución; los catálogos demo son solo de desarrollo.
+
+**Consecuencias**: el login funciona en local sin SMTP ni alta manual; el panel tiene contenido realista para capturas/E2E. La contraseña demo es pública solo para el stack local; nunca debe usarse en entornos compartidos/producción y el seed de producción deberá separarse. Ver [MIGRATIONS.md](../database/MIGRATIONS.md) y [VALIDATION.md](../VALIDATION.md#ficha-05--catálogos-servicios-menús-y-panel-de-administración).
+
+---
+
+## ADR-036: Panel de staff `/login` + `/app` + `/app/catalogs` con capa de administración separada
+
+**Contexto**: la Ficha 05 pide una UI real de administración de catálogos con flujo propiedad → departamento → catálogo → artículo, badges de origen, diálogos de edición, variantes/complementos, disponibilidad, imágenes y RBAC backend, sin conectar la demo mock.
+
+**Decisión**:
+- Rutas nuevas: `/login` (formulario email+contraseña, `signInWithPassword`, selector de idioma, `next` saneado a `/app...`; lista de cuentas demo solo con `NODE_ENV === "development"`), `/app` (resumen: perfil, roles activos, propiedades y departamentos autorizados, acceso a catálogos o modo lectura) y `/app/catalogs` (workspace).
+- `src/lib/auth`, `src/lib/data`, `src/lib/authorization` y `src/proxy.ts` se reutilizan; `src/proxy.ts` sigue siendo la única protección de `/app*` (autenticación + perfil activo). `/app` no es zona demo: no usa `DemoShell` ni `AppProviders` de mocks.
+- `src/modules/catalogs/admin-types.ts`/`admin-logic.ts`/`admin-repository.ts`/`admin-error-messages.ts` separan tipos, lógica pura testeable, acceso a Supabase (lecturas por resolvers admin, escrituras por RLS/RPCs, imágenes por Storage) y mapeo de errores. Los componentes `components/staff/*` y `components/catalogs/*` consumen solo esa capa; no llaman a Supabase directamente.
+- UI: selector de propiedad y pestañas de departamento con contadores; filtro de categoría (`all`/`__none__`/clave); sección de categorías con editar/activar/reordenar/añadir; lista de artículos con badges de origen (`Herdado da organização`, `Personalizado pela propriedade`, `Próprio da propriedade`, `Desativado nesta propriedade`), estado y disponibilidad; acciones editar, disponibilidad, activar/desactivar y mover arriba/abajo; diálogos modales para artículo, categoría, disponibilidad y opciones; editor de grupos de variantes/complementos con `slugifyKey` automático; `ImageField` con subida/URL/preview; `Input` como nuevo primitivo en `components/ui`.
+- Toda la UI añade claves i18n en `login.*`, `staff.*` y `catalogAdmin.*` en los tres diccionarios; formato de moneda/fecha por locale. `SiteHeader`/`SiteFooter` enlazan al acceso de staff.
+- Enlaces `/demo/*` permanecen intactos y sin auth; el panel tampoco importa mocks de la demo.
+
+**Consecuencias**: la UI de catálogos es funcional contra el stack local y respeta RBAC/RLS; la demo sigue siendo un escaparate mock independiente. Fuera de alcance quedan registro/recuperación de contraseña, administración de usuarios/roles en UI y los módulos de pedidos/estancias. Ver [CATALOGS.md](../catalogs/CATALOGS.md#5-panel-de-administración-appcatalogs), [AUTHENTICATION.md](../security/AUTHENTICATION.md), [DESIGN_SYSTEM.md](../design/DESIGN_SYSTEM.md) y [VALIDATION.md](../VALIDATION.md#ficha-05--catálogos-servicios-menús-y-panel-de-administración).
+
+---
+
+## Preguntas abiertas para revisión (tras Ficha 05)
+
+Estas decisiones se tomaron para poder entregar las fichas coherentes; las resueltas se indican y se mantienen las pendientes para revisión antes de F06:
+
+1. **Tercer departamento**: ¿se confirma `room_service` como departamento operativo, o el catálogo real de departamentos es otro?
+2. **Avance de estados desde recepción**: ¿recepción puede iniciar/avanzar estados o solo el departamento responsable? (F06).
+3. **Sesión del huésped**: enlace/QR por habitación/estancia, código corto o login ligero (F06).
+4. **Alcance de los avisos generales**: ¿por propiedad u organización? (F06+).
+5. **Política de transiciones**: ¿flujo lineal sin retrocesos o saltos con rol supervisor y auditoría? (F06).
+6. **Room service y estados**: ¿etiquetas contextuales por departamento o estado final único?
+7. **Membresías y platform owner** — *resuelta en F03*: modelo relacional + `platform_owner` solo privilegiado. Queda abierto si `platform_owner` necesita operaciones adicionales (impersonación auditada, suscripciones, soporte con datos personales).
+8. **Clave de departamento** — *parcialmente resuelta en F05*: SQL mantiene `governance` (también en catálogos y panel) y el mock `housekeeping`; el panel mapea a la presentación con `toPresentationDepartmentKey`. Queda abierto cuándo se alinea el mock o se conectan repositorios.
+9. **Contenido multiidioma** — *resuelta en F05*: mapas JSONB `*_translations` validados (`pt-BR`, `es`, `en`) con fallback (ADR-030). Queda abierto si se traducen también descripciones de propiedad/unidad u otros textos.
+10. **Configuración pendiente**: `catalog.allow_property_overrides` sigue reservado sin aplicarse (F05 controla por RLS y `catalog.inherit_from_organization`); `currency` ya es columna de `properties` (ADR-031). ¿Se normaliza `room_type`? ¿Se elimina o aplica `allow_property_overrides`?
+11. **Datos de referencia y purga** — *parcialmente resuelta en F05*: el seed local incluye usuarios/catálogos demo (ADR-035) y sigue siendo solo de desarrollo. Queda abierto cómo se promueven departamentos/`setting_definitions` a producción (migración versionada recomendada), la retención de imágenes públicas/histórico y si se requiere purga administrativa auditada.
+12. **Conexión del prototipo** — *parcialmente resuelta en F05*: existen `/login`, `/app` y `/app/catalogs` para staff/catálogos (ADR-036), pero la demo `/demo/*` sigue con mocks y no hay repositorios Supabase para solicitudes/notificaciones. Queda abierto cuándo se sustituyen los mocks de la demo y cómo se migran `LocalizedText`/`PropertySettings`/`housekeeping`.
+13. **UI de autenticación restante** — *nuevo*: definir alcance y prioridad de registro, confirmación de email, recuperación/cambio de contraseña y administración de usuarios/roles en el panel.
+14. **Imágenes y almacenamiento** — *nuevo*: política de reemplazo/limpieza de imágenes huérfanas al cambiar una URL y requisitos de CDN/retención en producción (ADR-033).

@@ -1,11 +1,12 @@
-# Validación — Fichas 01, 02, 03 y 04
+# Validación — Fichas 01–05
 
-Registro de las validaciones ejecutadas sobre la rama `dev` (las Fichas 01–03 partieron de `main` en `479b589`; la Ficha 04 parte de `dev` en `6b499ba`):
+Registro de las validaciones ejecutadas sobre la rama `dev` (las Fichas 01–03 partieron de `main` en `479b589`; las Fichas 04 y 05 parten de `dev`):
 
 - **Ficha 01** (validada el 29 de diciembre de 2026): app y prototipo con datos mock y sin backend conectado.
 - **Ficha 02** (validada el 29 de diciembre de 2026): capa de datos PostgreSQL/Supabase local, seed y pruebas pgTAP ([ir a la sección](#ficha-02--capa-de-datos-postgresqlsupabase-local)).
 - **Ficha 03** (validada el 30 de diciembre de 2026): autenticación de staff, RBAC relacional, RLS, auditoría, utilidades frontend y proxy `/app` ([ir a la sección](#ficha-03--autenticación-rbac-rls-y-auditoría)).
 - **Ficha 04** (validada el 31 de diciembre de 2026): experiencia del huésped, grid responsive, iconografía de departamentos/artículos y validación visual en 7 viewports ([ir a la sección](#ficha-04--experiencia-del-huésped-grid-responsive-e-iconografía)).
+- **Ficha 05** (validada el 2 de enero de 2027): catálogos, servicios y menús; categorías, variantes/complementos, disponibilidad con histórico, imágenes en Storage, RBAC/RLS, panel de administración `/login` + `/app` + `/app/catalogs` y E2E completo ([ir a la sección](#ficha-05--catálogos-servicios-menús-y-panel-de-administración)).
 
 Las Fichas 02 y 03 no modificaron las pantallas ni los mocks de la Ficha 01. Al final de la sección de la Ficha 03 se registra la revalidación completa de migraciones, pgTAP, `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm build` y la comprobación HTTP de rutas demo y proxy. La Ficha 04 solo modifica frontend de la experiencia de huésped y la barra de demo; no toca SQL/migraciones, auth/RBAC/RLS, Supabase, la lógica de negocio de solicitudes ni los mocks de datos.
 
@@ -480,3 +481,149 @@ pnpm start --port 3100
 ```
 
 Con el servidor en marcha, abrir `http://localhost:3100/demo/guest` y comprobar manualmente en 360, 390, 430, 480, 768, 1024 y 1440 px de ancho: cambio de 1 a 2 columnas, ausencia de scroll horizontal, nombres/descripciones completos, iconos y flechas alineados, estados de selección y stepper. Para repetir las pruebas automatizadas descritas aquí hay que recrear el harness temporal con Playwright/Chrome fuera del repositorio o usar cualquier cliente Playwright contra ese servidor; no está incluido en el entregable.
+
+---
+
+## Ficha 05 — Catálogos, servicios, menús y panel de administración
+
+Validación ejecutada el **2 de enero de 2027** sobre la rama `dev` (sin tocar `main`, sin proyecto remoto ni producción). Cubre el modelo de catálogos extendido (categorías, variantes/complementos, disponibilidad con histórico, imágenes en Storage), sus RPCs/resolvers/RLS, el seed demo con usuarios Auth locales, el panel `/login`, `/app` y `/app/catalogs`, y las pruebas pgTAP/unitarias/E2E. La demo de la Ficha 01 (`/`, `/demo/*`) sigue con mocks y sin importar Supabase.
+
+### Entorno Ficha 05
+
+| Elemento | Valor |
+| --- | --- |
+| Rama / base | `dev` (F05 añade 3 migraciones incrementales; F02/F03 sin editar) |
+| Supabase CLI / Docker | 3.5.0 / 28.0.1 |
+| Stack local | **Completo** (`supabase start`): PostgreSQL en `127.0.0.1:54322`, API/PostgREST/Auth/Storage en `http://127.0.0.1:54321` |
+| Node.js / pnpm / Next.js | v24.22.2 / 8.15.1 / 16.5.3 |
+| Dependencias nuevas | Ninguna (se reutilizan `@supabase/supabase-js` 2.121.0 y `@supabase/ssr` 0.12.7) |
+| Configuración local | `.env.local` **no versionado** (ignorado por `.gitignore`) con `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` y la clave `anon` local; nunca `service_role` |
+| Servidor de validación | Build de producción en `http://127.0.0.1:3100` (`pnpm build` + `pnpm exec next start -p 3100`) |
+| Harness E2E | Playwright temporal fuera del repositorio (`f05-core.mjs`, `f05-content.mjs`, `f05-permissions.mjs`) |
+| Fecha | 2027-01-02 |
+
+### Cambios validados Ficha 05
+
+- **Migraciones nuevas** (no se editó ninguna de F02/F03):
+  - `supabase/migrations/20261231100000_catalog_domain_extensions.sql` (1542 líneas): columnas i18n/moneda/unidades en `properties`/`catalogs`/`articles`/`catalog_articles`, tablas `catalog_categories`, `article_variant_groups`, `article_variants`, `article_addon_groups`, `article_addons`, `catalog_availability_history`, triggers de integridad/inmutabilidad/histórico, helpers `app.is_valid_i18n_map`, resolvers efectivos `resolve_property_catalog_full`, `resolve_property_categories`, `resolve_article_options` (contrato legado `resolve_property_catalog` intacto).
+  - `supabase/migrations/20261231100100_catalog_rpcs_rls_and_grants.sql` (1213 líneas): helpers `can_access_*`/`can_manage_*`/`can_manage_catalog_image_path`, RPCs `save_catalog_article_customization`, `set_catalog_article_availability`, `save_article_option_groups`, `assert_article_selection_valid`, RLS/grants de las tablas nuevas y bucket `catalog-images` con 4 políticas de Storage.
+  - `supabase/migrations/20261231100200_catalog_admin_resolvers_and_actions.sql` (901 líneas): resolvers admin, `set_catalog_article_active` y `set_catalog_article_sort_order`.
+- **Seed** `supabase/seed.sql`: usuarios Auth locales + identidades, membresías/roles de ejemplo, 6 catálogos (3 org + 3 propiedad), 29 artículos, 33 `catalog_articles`, 8 categorías (7 org + 1 override), 4 grupos de variantes/10 variantes, 2 grupos de complementos/6 complementos, 30 filas de histórico y overrides locales de ejemplo. Doble ejecución idempotente verificada.
+- **Backend de administración**: `src/modules/catalogs/admin-types.ts`, `admin-logic.ts` (734 líneas, validadores puros), `admin-repository.ts` (1066 líneas, lecturas vía resolvers admin, escrituras vía RLS/RPCs, `ensurePropertyCatalog`, subida de imágenes a Storage), `admin-error-messages.ts`.
+- **UI de staff**: `src/app/login/page.tsx`, `src/app/app/layout.tsx`, `src/app/app/page.tsx`, `src/app/app/catalogs/page.tsx`; `src/components/staff/{login-form,staff-app-shell,staff-overview}.tsx`; `src/components/catalogs/{catalog-admin-workspace,article-dialog,category-dialog,availability-dialog,option-groups-editor,image-field,form-field}.tsx`; `src/components/ui/input.tsx`.
+- **Integración**: enlaces de acceso de staff en `site-header.tsx`/`site-footer.tsx`, claves i18n `login.*`, `staff.*` y `catalogAdmin.*` en `pt-BR.ts`/`es.ts`/`en.ts`, `package.json` (`pnpm test` → `node --test 'tests/unit/*.test.mjs'`), `tests/unit/catalog-admin.test.mjs` (15 tests), `supabase/tests/database/09_catalog_system.sql` (98 tests) y tests `04`/`05`/`06` actualizados a las nuevas tablas/funciones/seed.
+- **Documentación**: `docs/catalogs/{CATALOGS,INHERITANCE,IMAGES}.md`, actualización de arquitectura, base de datos, seguridad, diseño, `README.md`, `.env.example`, `docs/screenshots/README.md` y esta sección. Capturas nuevas `26`–`38`.
+
+### Comandos y resultados Ficha 05
+
+| # | Comando | Resultado |
+| --- | --- | --- |
+| 1 | `pnpm install --frozen-lockfile` | Correcto: *Lockfile is up to date* / `Already up to date`; sin dependencias nuevas. |
+| 2 | `pnpm typecheck` | Correcto, sin errores. |
+| 3 | `pnpm lint` | Correcto, sin errores ni advertencias. |
+| 4 | `pnpm build` | Correcto: Next.js 16.5.3, `✓ Compiled successfully`, TypeScript OK; nuevas rutas dinámicas `/login`, `/app` y `/app/catalogs` + `ƒ Proxy (Middleware)`. |
+| 5 | `pnpm test` | Correcto: **15/15** tests unitarios (`tests/unit/catalog-admin.test.mjs`). |
+| 6 | `supabase db reset` | Correcto: recrea la base, aplica las **13 migraciones** (7 F02 + 3 F03 + 3 F05, sin editar las anteriores) y ejecuta `supabase/seed.sql` sin errores; seed re-ejecutado dos veces sin duplicar filas. |
+| 7 | `supabase db lint --schema app,public --fail-on warning` | Correcto: **“No schema errors found”**. |
+| 8 | `supabase test db` (workaround de montaje, 9 archivos) | Correcto: **Files=9, Tests=691, Result: PASS** (detalle abajo). |
+| 9 | Introspección de esquema/seguridad | **23 tablas** en `public` (todas con RLS), **75 políticas** en `public` (todas `authenticated`, **0 anon/PUBLIC**) + **4 políticas** en `storage.objects`; **61 funciones** públicas (49 `SECURITY DEFINER` / 12 `INVOKER`) y **28** en `app` (15/13); **56 triggers** en `public` + 1 en `auth.users`; **240 constraints**; **89 índices**; **3 vistas**; bucket `catalog-images` público, 2 MiB, JPEG/PNG/WebP/AVIF. |
+| 10 | Introspección del seed | 1 organización, 1 propiedad, 3 departamentos, **6 usuarios** Auth con perfil, 6 membresías, 5 membresías de propiedad, 6 roles, 6 catálogos, 29 artículos, 33 `catalog_articles`, 8 categorías, 4 grupos/10 variantes, 2 grupos/6 complementos, 30 filas de histórico. |
+| 11 | E2E F05 núcleo (`f05-core.mjs`, harness temporal) | **8/8** pasos PASS: redirección no autenticada a `/login?error=auth_required&next=/app/catalogs`, login, resumen `/app`, selector de propiedad/departamentos, catálogos de Gobernanza/Mantenimiento/Room Service, cambio de departamento y cierre de sesión. |
+| 12 | E2E F05 contenido (`f05-content.mjs`, harness temporal) | **8/8** pasos PASS: badges de origen/estado/disponibilidad, alta de artículo/categoría local, edición de artículo heredado sin tocar la plantilla (origen `property_customized`), personalización de categoría (`drinks` → «Bebidas geladas»), variantes/complementos, disponibilidad con motivo y reactivación, filtro/reordenación y subida de imagen; únicos errores esperados: 409 por clave duplicada. |
+| 13 | E2E F05 permisos (`f05-permissions.mjs`, harness temporal) | **7/7** pasos PASS: operador en modo solo lectura limitado a su departamento, administradores departamentales acotados, denegación 403 de RPCs/REST fuera de ámbito y éxito en el propio, denegación de subida a Storage no autorizada y éxito autorizado con limpieza, cambio de idioma es → en → pt-BR y verificación de redirects/`next` saneado. |
+| 14 | Capturas de documentación (`docs-shots`, harness temporal) | **13 capturas nuevas** (`26`–`38`) sobre build de producción + stack local limpio tras `supabase db reset`, 1440×900 (y 390×844 para la móvil) a DPR 1.5; revisión visual de 26/28/33/38 y del resto en la galería. |
+| 15 | Revisión de secretos y branch | Sin `.env`/`.env.local`/claves versionadas (`.env.local` local ignorado); sin `service_role` en `src/` (solo el rechazo explícito en `src/lib/auth/config.ts`); la demo `/` y `/demo/*` no importa módulos de Supabase; el harness QA y el `.env.local` quedan fuera del repositorio; rama `dev`, `main` intacta. |
+
+### Pruebas pgTAP Ficha 05
+
+Ejecución (resumen):
+
+```text
+01_schema_and_constraints.sql .................... ok (51 aserciones)
+02_settings_inheritance.sql ...................... ok (39)
+03_catalogs_and_articles.sql ..................... ok (60)
+04_rls_and_privileges.sql ........................ ok (29)
+05_seed_verification.sql ......................... ok (18)
+06_security_model_and_privileges.sql ............. ok (60)
+07_rbac_rpcs_escalation_and_disabled.sql ......... ok (137)
+08_rls_tenant_isolation.sql ...................... ok (199)
+09_catalog_system.sql ............................ ok (98)
+All tests successful.
+Files=9, Tests=691, Result: PASS
+```
+
+| Archivo | Ficha | Qué valida |
+| --- | --- | --- |
+| `01`–`03` | F02 | Esquema/constraints/borrado (51), herencia de settings (39), catálogos/artículos base (60); sin cambios. |
+| `04_rls_and_privileges.sql` | F02→F05 | Actualizado: 23 tablas públicas con RLS y 75 políticas (+4 Storage en `09`), 0 `anon`/`PUBLIC`, privilegios de tablas nuevas, vistas `security_invoker`. |
+| `05_seed_verification.sql` | F02→F05 | Seed ampliado verificado: catálogos/artículos/categorías/opciones/histórico demo, usuarios locales y sus roles. |
+| `06_security_model_and_privileges.sql` | F03→F05 | 60 aserciones: modelo de seguridad F03 + conteos de privilegios actualizados para funciones/tablas F05. |
+| `07`–`08` | F03 | RBAC/RPCs/escalamiento (137) y aislamiento RLS multi-tenant (199); sin cambios. |
+| `09_catalog_system.sql` | F05 | 98 aserciones: columnas/límites/constraints de dominio, i18n (`app.is_valid_i18n_map`), inmutabilidad de `scope`/`key`, categorías y FKs de artículo, overrides de `catalog_articles`, histórico append-only y privilegios, grupos/opciones de variantes y complementos, RPCs de catálogo (`save_catalog_article_customization`, `set_catalog_article_availability`, `set_catalog_article_active`, `set_catalog_article_sort_order`, `save_article_option_groups`, `assert_article_selection_valid`), resolvers efectivos/admin y sus orígenes, RLS/grants de tablas nuevas y bucket/Storage. |
+
+### Pruebas funcionales y permisos Ficha 05
+
+Cobertura verificada con el harness E2E temporal sobre el build de producción y el stack local:
+
+- **Autenticación y navegación**: `/app/catalogs` sin sesión redirige a `/login?error=auth_required&next=%2Fapp%2Fcatalogs`; login con `gestor@hotel-requests.local` lleva a `/app`; el resumen muestra perfil, roles y departamentos; logout limpia la sesión y vuelve a proteger `/app`.
+- **Gestión de catálogo**: cambio de propiedad/departamento, categorías heredadas y locales (edición de `drinks` crea override local sin tocar la org), artículos con badges de origen (`Herdado da organização`, `Personalizado pela propriedade`, `Próprio da propriedade`, `Desativado nesta propriedade`), estado activo/inactivo y disponibilidad con/sin fecha; edición de artículo heredado conserva la plantilla de la organización y registra overrides locales; artículo propio de la propiedad no visible en otra; alta con clave duplicada devuelve error de duplicado legible (409 esperado en la prueba).
+- **Opciones**: grupos de variantes obligatorios (`min ≥ 1`) y complementos opcionales; validaciones de límites (`min ≤ max`, `max ≤ nº opciones`, grupo activo con al menos una opción, claves únicas) aplicadas tanto en cliente como en RPC; `assert_article_selection_valid` acepta selecciones válidas y rechaza duplicados/fuera de rango/opciones inactivas.
+- **Disponibilidad e histórico**: marcar no disponible con motivo y fecha; reactivar limpia motivo/fecha; el resolver efectivo calcula `is_available` con `unavailable_until`; cada cambio inserta fila en `catalog_availability_history` (append-only, solo lectura para el staff de su ámbito).
+- **Permisos y multi-tenant**: `operador` (rol `operator` en `room_service`) entra en modo solo lectura y solo ve su departamento; `governanca@`/`manutencao@`/`roomservice@` solo pueden mutar su departamento en la propiedad; RPCs/REST fuera de ámbito devuelven 403 y dentro del ámbito funcionan; `gestor@` (organization admin) puede gestionar la plantilla de la organización; Storage rechaza escrituras no autorizadas y acepta la ruta válida (objeto de prueba eliminado después).
+- **Imágenes**: validación cliente de tipo/tamaño, subida a `catalog-images` y URL pública guardada en el artículo; rechazo de `data:` en base de datos y de rutas de otra organización/propiedad/departamento en RLS.
+- **i18n**: panel en `pt-BR` por defecto, cambio a `es` y `en` y vuelta a `pt-BR`, con fechas/moneda formateadas por locale.
+- **Contenido demo**: Gobernanza 11 artículos org + `slippers` propio + overrides `amenities_kit`/`ironing_board`; Mantenimiento 10 heredados; Room Service 7 con 7 categorías + override `drinks`, `fruit_platter` no disponible, `orange_juice` a 16,00 BRL, menú «Bebidas geladas».
+
+### Capturas de pantalla Ficha 05
+
+- **Escritorio (1440×900, DPR 1.5)**: `26-login-desktop.png`, `27-staff-overview-desktop.png`, `28-catalog-admin-governance-desktop.png`, `29-catalog-admin-maintenance-desktop.png`, `30-catalog-admin-room-service-desktop.png`, `31-catalog-admin-filtered-desktop.png`, `32-catalog-article-dialog-desktop.png`, `33-catalog-options-dialog-desktop.png`, `34-catalog-availability-dialog-desktop.png`, `35-catalog-category-dialog-desktop.png`, `36-catalog-admin-es-desktop.png`, `37-catalog-admin-read-only-desktop.png`.
+- **Móvil (390×844, DPR 1.5)**: `38-catalog-admin-mobile.png`.
+- Galería actualizada a **38 capturas** en [docs/screenshots/README.md](screenshots/README.md), con sección propia del panel de staff y administración de catálogos y notas de regeneración (stack local completo + `.env.local` no versionado + `supabase db reset` previo).
+
+### Revisión de secretos y alcance Ficha 05
+
+- `.env.local` (URL local + clave `anon` local) existe solo en el entorno de trabajo y está ignorado por `.gitignore`; no se versiona. `.env.example` documenta las variables públicas y advierte de no usar `service_role`.
+- Ningún archivo de `src/` usa `SUPABASE_SERVICE_ROLE_KEY`; `service_role` solo aparece como rechazo en `src/lib/auth/config.ts`, en comentarios/docs y en SQL/tests como nombre de rol PostgreSQL. El harness E2E usa la clave `service_role` local solo para limpiar objetos de Storage de prueba y no forma parte del repositorio.
+- La demo `/` y `/demo/*` no importa `src/lib/auth`, `src/lib/data`, `src/lib/authorization`, `src/lib/navigation`, `src/modules/catalogs/admin-*` ni `@supabase/*`; sigue funcionando sin variables de entorno. El panel de staff es una ruta separada (`/login`, `/app`, `/app/catalogs`).
+- La contraseña demo `HotelRequests#2026` es pública solo para el seed local; la UI de login únicamente muestra la lista de cuentas demo con `NODE_ENV === "development"`.
+
+### Limitaciones de la validación Ficha 05
+
+- Todo es **local**: no hay proyecto Supabase remoto, staging ni producción; no se validaron SMTP/emails reales, refresh tokens de larga duración, CDN de imágenes ni cabeceras de infraestructura.
+- No hay UI de registro/recuperación de contraseña ni de administración de usuarios/roles; la gestión de identidades sigue siendo por SQL/seed/RPCs y la UI cubre catálogos.
+- El panel de catálogos cubre el flujo de **artículos, categorías, opciones, disponibilidad e imágenes**; no hay aún pantallas para pedidos, estancias, check-in/out, notificaciones ni Web Push (F06+). La tabla `catalog_availability_history` es la única auditoría específica de catálogo; los cambios de artículos/categorías no se registran en `security_audit_log` salvo que una RPC lo haga explícitamente (hoy no).
+- `catalog.allow_property_overrides` sigue reservado en settings; la personalización local se controla por RLS/permisos y el catálogo local por propiedad.
+- La validación E2E se ejecutó con un harness temporal no versionado (Playwright + Chrome) y un único navegador; no se probó en Safari/Firefox ni con lectores de pantalla reales.
+- El workaround de montaje de Docker Desktop para `supabase test db` sigue vigente (ver F02/F03).
+- Las capturas se revisaron visualmente; no hay suite de regresión visual por píxeles.
+
+### Cómo reproducir la Ficha 05
+
+```bash
+# 1. Stack local completo y base limpia
+supabase start
+supabase db reset
+supabase db lint --schema app,public --fail-on warning
+
+# 2. pgTAP (workaround de montaje)
+TMPROOT=/private/var/folders/40/jd6bxw3n6bv1mx5v03j3zvnm0000gn/T/opencode
+WORK="$TMPROOT/supa-test-workdir"
+rm -rf "$WORK" && mkdir -p "$WORK/supabase/tests/database"
+cp supabase/config.jsonc "$WORK/supabase/config.jsonc"
+cp supabase/tests/database/*.sql "$WORK/supabase/tests/database/"
+(cd "$WORK" && supabase test db)
+
+# 3. Calidad frontend
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
+
+# 4. Variables públicas locales (archivo NO versionado)
+# Crear .env.local con NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+# y NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key de `supabase status`>
+pnpm exec next start -p 3100
+```
+
+Abrir `http://127.0.0.1:3100/login` e iniciar sesión con `gestor@hotel-requests.local` / `HotelRequests#2026`; navegar a `/app/catalogs` y comprobar los tres departamentos, categorías, overrides locales y diálogos. Para el modo solo lectura, usar `operador@hotel-requests.local`. Para el E2E automatizado hay que recrear el harness temporal con Playwright/Chrome fuera del repositorio (no incluido en el entregable) o ejecutar las comprobaciones manualmente contra el servidor.

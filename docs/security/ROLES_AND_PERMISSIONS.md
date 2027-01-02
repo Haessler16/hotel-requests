@@ -1,19 +1,19 @@
-# Roles, permisos y administración de accesos — Ficha 03
+# Roles, permisos y administración de accesos — Fichas 03 y 05
 
 Modelo **relacional** de identidades, membresías y asignaciones de rol para el staff, con autorización efectiva en PostgreSQL (RLS + funciones `SECURITY DEFINER` + RPCs auditadas). No hay JSONB de permisos ni un rol único por usuario: un usuario puede tener **varias asignaciones simultáneas** en distintas organizaciones, propiedades y departamentos (por ejemplo, `operator` en dos departamentos de una propiedad y `reception` en otra propiedad).
 
-> **Estado**: implementado en `supabase/migrations/20261230100000_security_model_and_audit.sql`, `...100100_authorization_functions_and_rpcs.sql` y `...100200_rls_policies_and_grants.sql`. Las utilidades de frontend (`src/lib/authorization/*`, `src/lib/navigation/*`) son solo tipado/UX y no sustituyen a PostgreSQL. No hay UI de administración de roles todavía.
+> **Estado**: modelo de seguridad implementado en `supabase/migrations/20261230100000_security_model_and_audit.sql`, `...100100_authorization_functions_and_rpcs.sql` y `...100200_rls_policies_and_grants.sql` (F03). La Ficha 05 (migraciones `20261231100000`–`20261231100200`) amplía las capacidades con **catálogos, servicios y menús**: categorías, variantes/complementos, disponibilidad con histórico, imágenes en Storage, helpers `can_access_*`/`can_manage_*` de catálogo y RPCs de administración de catálogo; además añade el panel `/login` + `/app` + `/app/catalogs`. Las utilidades de frontend (`src/lib/authorization/*`, `src/lib/navigation/*`, capacidades del panel) son solo tipado/UX y no sustituyen a PostgreSQL. No hay UI de administración de usuarios/roles todavía.
 
 ## 1. Roles y alcances
 
 | Rol (`role_key`) | `scope_type` | Alcance obligatorio | Flags permitidos | Resumen |
 | --- | --- | --- | --- | --- |
 | `platform_owner` | `platform` | Global (`organization_id`, `property_id`, `property_department_id` = `NULL`) | Ninguno | Propietario/operador de la plataforma. Acceso y gestión global auditada. **Solo asignable por procedimiento privilegiado** (`service_role`/`postgres`). |
-| `organization_admin` | `organization` | `organization_id` obligatorio; propiedad y departamento `NULL` | Ninguno | Administra su organización: propiedades, configuración heredada, usuarios/membresías de su organización, roles de propiedad/departamento. Nunca otra organización. |
-| `operations_admin` | `property` | `organization_id` + `property_id`; departamento `NULL` | Ninguno | Administra la operación de su propiedad: todos los departamentos, pisos/habitaciones, configuración local, empleados de la propiedad, roles de propiedad/departamento según matriz. |
-| `reception` | `property` | `organization_id` + `property_id`; departamento `NULL` | Ninguno | Acceso a todos los departamentos de su propiedad (estados/prioridades y datos operativos), atención a huéspedes; sin administración de roles/estructura ni acceso a otras propiedades. Check-in/check-out será Ficha 04. |
-| `department_admin` | `department` | `organization_id`, `property_id` y `property_department_id` obligatorios y coherentes | `can_manage_operators` (opcional) | Gestiona solo sus departamentos asignados: configuración permitida, prioridad, notas internas y estados (dominio F04). Puede gestionar `operator` de su departamento **solo** si `can_manage_operators = true`. |
-| `operator` | `department` | `organization_id`, `property_id` y `property_department_id` obligatorios y coherentes | `can_change_priority` (opcional) | Opera solo en sus departamentos asignados. Cambia prioridad solo si `can_change_priority = true`. No administra roles ni empleados. |
+| `organization_admin` | `organization` | `organization_id` obligatorio; propiedad y departamento `NULL` | Ninguno | Administra su organización: propiedades, configuración heredada, usuarios/membresías de su organización, roles de propiedad/departamento y **plantilla de catálogos de la organización** (catálogo, artículos compartidos, categorías y grupos de opciones de org, imágenes `property/shared`). Nunca otra organización. |
+| `operations_admin` | `property` | `organization_id` + `property_id`; departamento `NULL` | Ninguno | Administra la operación de su propiedad: todos los departamentos, pisos/habitaciones, configuración local, empleados de la propiedad, roles de propiedad/departamento según matriz y **catálogos locales de su propiedad** (categorías, opciones, disponibilidad e imágenes de la propiedad). |
+| `reception` | `property` | `organization_id` + `property_id`; departamento `NULL` | Ninguno | Acceso a todos los departamentos de su propiedad (estados/prioridades y datos operativos), atención a huéspedes y **lectura de catálogos**; sin administración de roles/estructura/catálogos ni acceso a otras propiedades. Check-in/check-out será F06+. |
+| `department_admin` | `department` | `organization_id`, `property_id` y `property_department_id` obligatorios y coherentes | `can_manage_operators` (opcional) | Gestiona solo sus departamentos asignados: configuración permitida, prioridad, notas internas y estados (dominio F06+) y **catálogo local, categorías, opciones, disponibilidad e imágenes de su departamento en su propiedad** (no la plantilla de la organización ni otra propiedad). Puede gestionar `operator` de su departamento **solo** si `can_manage_operators = true`. |
+| `operator` | `department` | `organization_id`, `property_id` y `property_department_id` obligatorios y coherentes | `can_change_priority` (opcional) | Opera solo en sus departamentos asignados. Cambia prioridad solo si `can_change_priority = true`. No administra roles, empleados ni catálogos; **lectura de catálogos** de sus departamentos (panel en modo solo lectura). |
 
 - Los flags son **booleanos explícitos en columnas** (`role_assignments.can_manage_operators`, `role_assignments.can_change_priority`), con `CHECK`: `can_manage_operators` solo puede ser `true` en `department_admin`; `can_change_priority` solo en `operator`.
 - Las asignaciones **no se borran**: se revocan (`revoked_at`, `revoked_by`, `revocation_reason`) y se conserva el historial. No hay `DELETE` para `authenticated` (trigger lo bloquea incluso para conexiones administrativas).
@@ -120,7 +120,7 @@ Relaciones clave:
 
 ## 3. Permisos efectivos por rol
 
-La autoridad real son las políticas RLS y los helpers documentados en [RLS_POLICIES.md](RLS_POLICIES.md). Esta matriz resume el comportamiento implementado; “dominio F04” indica capacidades cuyo dato (solicitudes, estados, notas internas) todavía no existe y se añadirá en la Ficha 04 respetando estos alcances.
+La autoridad real son las políticas RLS y los helpers documentados en [RLS_POLICIES.md](RLS_POLICIES.md). Esta matriz resume el comportamiento implementado; las capacidades de catálogo F05 ya tienen tablas/RPCs/políticas, mientras que “dominio F06+” indica capacidades cuyo dato (solicitudes, estancias, estados, notas internas) todavía no existe y se añadirá en la Ficha 06+ respetando estos alcances.
 
 ### 3.1 Matriz de capacidades
 
@@ -138,6 +138,14 @@ La autoridad real son las políticas RLS y los helpers documentados en [RLS_POLI
 | Pisos (`floors`) y habitaciones (`rooms`) | Leer/escribir | Leer/escribir en su org | Leer/escribir en su propiedad | Solo leer su propiedad | Solo leer su propiedad | Solo leer su propiedad |
 | Catálogos/artículos compartidos de organización | Leer/escribir | Leer/escribir en su org | Solo leer los accesibles por sus departamentos | Solo leer accesibles de su propiedad | Solo leer accesibles de sus departamentos | Solo leer accesibles de sus departamentos |
 | Catálogos/artículos locales de propiedad | Leer/escribir | Leer/escribir en su org | Leer/escribir en su propiedad | Solo leer accesibles de su propiedad | Leer/escribir los de sus departamentos asignados | Solo leer los accesibles de sus departamentos |
+| Categorías de catálogo de organización (F05) | Leer/escribir | Leer/escribir en su org | Solo leer | Solo leer | Solo leer | Solo leer |
+| Categorías locales de propiedad (F05) | Leer/escribir | Leer/escribir en su org (puede personalizar propiedades de su org) | Leer/escribir en su propiedad | Solo leer | Leer/escribir las de sus departamentos asignados | Solo leer las accesibles de sus departamentos |
+| Variantes y complementos de organización (F05) | Leer/escribir | Leer/escribir en su org (solo artículos compartidos) | Solo leer | Solo leer | Solo leer | Solo leer |
+| Variantes y complementos locales de propiedad (F05) | Leer/escribir | Leer/escribir en su org | Leer/escribir en su propiedad | Solo leer | Leer/escribir los de sus departamentos asignados | Solo leer los accesibles de sus departamentos |
+| Personalizar artículo heredado (overrides en `catalog_articles`, F05) | Sí | Sí en catálogos de su org | Sí en su propiedad | No | Sí en sus departamentos asignados | No |
+| Disponibilidad de artículo (activar/desactivar, motivo, fecha; F05) | Sí | Sí en su org (plantilla) y propiedades de su org | Sí en su propiedad | No | Sí en su departamento/propiedad | No |
+| Histórico de disponibilidad (`catalog_availability_history`, F05) | Leer todo | Leer ámbito de su org | Leer ámbito de su propiedad | Leer ámbito de su propiedad | Leer ámbito de sus departamentos | Leer ámbito de sus departamentos |
+| Subir/borrar imágenes de catálogo (bucket `catalog-images`, F05) | Sí (cualquier ruta válida) | Sí (rutas de su org y `property/shared` si administra la org) | Sí (rutas `property/{su propiedad}`) | No | Sí (rutas de su propiedad/departamento asignado) | No |
 | Perfiles de usuario (`user_profiles`) | Leer todos; actualizar cualquiera (sin cambiar `status` por UPDATE directo) | Leer miembros activos de su org | Leer miembros activos de su propiedad | Solo el propio | Leer operadores activos de su departamento **solo si** `can_manage_operators`; el propio | Solo el propio |
 | Cambiar estado de usuario (`active`/`disabled`) | Sí vía `set_user_status` (no a sí mismo) | No | No | No | No | No |
 | Ver membresías de organización | Todas | Las de su organización | Las de su organización (solo lectura) | Solo las propias | Solo las propias | Solo las propias |
@@ -156,7 +164,7 @@ La autoridad real son las políticas RLS y los helpers documentados en [RLS_POLI
 | Cambiar prioridad de departamento (`can_change_department_priority`) | Sí | Sí | Sí | No | Sí | Solo con `can_change_priority = true` |
 | Acceso a todos los departamentos de la propiedad (`can_access_department`) | Sí (global) | Sí (todas las propiedades de su org) | Sí | Sí | Solo asignados | Solo asignados |
 | Gestión de departamento (`can_manage_department`) | Sí (global) | Sí (su org) | Sí (su propiedad) | No | Solo asignados | No |
-| Función operativa futura (estados, notas internas, solicitudes) | Todas | Todas en su org | Todas en su propiedad | Ver todas las de su propiedad; crear solicitudes internas/atención (F04) | Solo asignados | Solo asignados; estados permitidos y notas internas (F04) |
+| Función operativa futura (estados, notas internas, solicitudes) | Todas | Todas en su org | Todas en su propiedad | Ver todas las de su propiedad; crear solicitudes internas/atención (F06+) | Solo asignados | Solo asignados; estados permitidos y notas internas (F06+) |
 
 Notas:
 
@@ -179,6 +187,12 @@ Notas:
 | `set_user_status(p_user_id, p_status, p_reason)` | Solo `platform_owner` | Bloquea cambiar el propio estado; `active`/`disabled`; audita `user.status_changed`; un `disabled` queda sin acceso efectivo |
 | `platform_assign_owner(p_user_id, p_reason)` | Solo `service_role`/`postgres` (no concedida a `authenticated`/`anon`) | Verifica perfil activo y que no sea ya owner activo; inserta `platform_owner` con `granted_by = NULL`; audita |
 | `platform_revoke_owner(p_assignment_id, p_reason)` | Solo `service_role`/`postgres` | Bloquea revocar el último `platform_owner` activo (`23514`); audita |
+| `save_catalog_article_customization(p_catalog_id, p_article_id, …22 overrides opcionales…)` (F05) | Quien puede gestionar el catálogo local (`can_manage_catalog`) y el ámbito del artículo (`can_manage_catalog_article_scope`) | Solo catálogo de propiedad (rechaza catálogo de org); upsert de overrides locales sin tocar la plantilla; valida min/max y fecha futura; `NULL` = heredar |
+| `set_catalog_article_availability(p_catalog_id, p_article_id, p_is_available, p_reason, p_unavailable_until)` (F05) | `can_manage_catalog` del catálogo y `can_manage_catalog_article_scope` | En catálogo de org actualiza artículo compartido; en propiedad actualiza artículo propio u override local; reactivar limpia motivo/fecha; fecha pasada rechazada; trigger registra histórico |
+| `set_catalog_article_active(p_catalog_id, p_article_id, p_is_active)` (F05) | Igual que disponibilidad | Activa/desactiva sin sobrescribir otros overrides |
+| `set_catalog_article_sort_order(p_catalog_id, p_article_id, p_sort_order)` (F05) | Igual que disponibilidad | Actualiza solo el orden (0–10000) respetando el ámbito |
+| `save_article_option_groups(p_article_id, p_property_id, p_variant_groups, p_addon_groups)` (F05) | `property_id NULL`: administrador de la org sobre artículo compartido; `property_id`: `can_manage_catalog_article_scope` de esa propiedad/artículo | Reemplazo transaccional de grupos/opciones del ámbito indicado; valida `key` únicas, límites min/max, grupo activo con opciones y `max <= nº opciones`; nunca mix de ámbitos |
+| `assert_article_selection_valid(p_property_id, p_article_id, p_variant_ids, p_addon_ids)` (F05) | Cualquier usuario activo con acceso al artículo/catálogo (`SECURITY INVOKER`, sujeto a RLS) | Valida selección de variantes/complementos para pedidos futuros: IDs conocidos, activos/disponibles, sin duplicados y cantidades dentro de `min`/`max` de cada grupo efectivo |
 
 Autoridad para `assign_role` / `revoke_role` por rol objetivo:
 
@@ -194,6 +208,8 @@ Autoridad para `assign_role` / `revoke_role` por rol objetivo:
 - Todas las RPCs de administración exigen actor activo (`is_active_user()`), validan `reason` ≤ 500 caracteres, usan `SECURITY DEFINER` con `search_path = ''` y escriben auditoría con el motivo.
 - El actor no puede asignarse ni concederse membresías a sí mismo ni revocárselas; `platform_owner` no puede cambiar su propio estado.
 - **Nadie** puede asignar `platform_owner` desde la administración normal; el intento devuelve `42501`.
+- Las RPCs de catálogo F05 (`save_catalog_article_customization`, `set_catalog_article_availability`, `set_catalog_article_active`, `set_catalog_article_sort_order`, `save_article_option_groups`) son `SECURITY DEFINER` con `search_path = ''`, `EXECUTE` solo `authenticated`/`service_role`, y no escriben en `security_audit_log` (no son cambios de identidad/roles); validan autoridad con los helpers `can_manage_catalog`/`can_manage_catalog_article_scope`/`can_manage_variant_group`/`can_manage_addon_group` y los cambios de disponibilidad quedan trazados en `catalog_availability_history` por trigger. `assert_article_selection_valid` es `SECURITY INVOKER`.
+- **Helpers F05** usados por RLS/RPCs: `can_access_catalog_article_scope`, `can_manage_catalog_article_scope`, `can_access_variant_group`, `can_manage_variant_group`, `can_access_addon_group`, `can_manage_addon_group`, `can_access_availability_history`, `can_manage_catalog_image_path`. Todos parten de `auth.uid()` y exigen perfil activo, membresía y rol no revocado con el ámbito correspondiente (ver detalle en [RLS_POLICIES.md](RLS_POLICIES.md#2-funciones-de-autorización)).
 
 ## 4. Auditoría de seguridad
 
@@ -211,6 +227,14 @@ Tabla `public.security_audit_log` (append-only para todos los roles; `UPDATE`/`D
 | `reason` | Motivo proporcionado a la RPC (≤ 500) |
 
 No se almacenan contraseñas, tokens, códigos de acceso, secretos ni notas de huéspedes. La lectura está filtrada por RLS: `platform_owner` (todo), `organization_admin` (su org), `operations_admin` (su propiedad) y `department_admin` (sus departamentos). `reception` y `operator` no leen auditoría.
+
+### Auditoría específica de catálogo (F05)
+
+Los cambios de disponibilidad de artículos se registran en `public.catalog_availability_history` (append-only distinto de `security_audit_log`):
+
+- Escrita **solo** por el trigger `app.log_catalog_availability_change()` (`SECURITY DEFINER`, `EXECUTE` solo `service_role`; los triggers de `app` no se conceden a `authenticated`). No hay `INSERT`/`UPDATE`/`DELETE` para `authenticated`; solo `SELECT` con política acotada por `can_access_availability_history(article_id, property_id)`.
+- Cada fila guarda `organization_id`, `property_id` (NULL si es cambio de organización en artículo compartido), `article_id`, `catalog_id` opcional, `scope` (`organization`/`property`), `is_available`, `reason`, `unavailable_until`, `changed_by` (`auth.uid()`) y `created_at`.
+- Los cambios de nombre, precio, categoría, opciones o imágenes no van a `security_audit_log` ni a este histórico; el histórico de catálogo es específicamente de disponibilidad. Queda como mejora futura ampliar auditoría de cambios de catálogo si se requiere trazabilidad completa.
 
 ## 5. Revocación, desactivación y cascadas
 
@@ -230,7 +254,9 @@ No se almacenan contraseñas, tokens, códigos de acceso, secretos ni notas de h
 
 ## 7. Pruebas y referencias
 
-- `supabase/tests/database/06_security_model_and_privileges.sql`: modelo, restricciones, perfil automático, auditoría append-only, protección de `status`, privilegios y ausencia de tablas de huésped/estancias.
-- `supabase/tests/database/07_rbac_rpcs_escalation_and_disabled.sql`: helpers, matriz de autoridad, autoasignación, escalamiento (`operator` no asigna `department_admin`; `department_admin` no asigna `operations_admin`; `operations_admin` no asigna `organization_admin`; nadie asigna `platform_owner` por RPC normal), asignaciones múltiples, revocaciones, cascadas, usuario desactivado, bootstrap privilegiado y último owner.
-- `supabase/tests/database/08_rls_tenant_isolation.sql`: aislamiento efectivo por organización, propiedad y departamento con identidades autenticadas simuladas, y denegación total a `anon`.
-- Documentos relacionados: [RLS_POLICIES.md](RLS_POLICIES.md), [AUTHENTICATION.md](AUTHENTICATION.md), [SECURITY_PRINCIPLES.md](SECURITY_PRINCIPLES.md), [VALIDATION.md](../VALIDATION.md).
+- `supabase/tests/database/06_security_model_and_privileges.sql` (60): modelo, restricciones, perfil automático, auditoría append-only, protección de `status`, privilegios (conteos actualizados F05) y ausencia de tablas de huésped/estancias/solicitudes.
+- `supabase/tests/database/07_rbac_rpcs_escalation_and_disabled.sql` (137): helpers, matriz de autoridad, autoasignación, escalamiento (`operator` no asigna `department_admin`; `department_admin` no asigna `operations_admin`; `operations_admin` no asigna `organization_admin`; nadie asigna `platform_owner` por RPC normal), asignaciones múltiples, revocaciones, cascadas, usuario desactivado, bootstrap privilegiado y último owner.
+- `supabase/tests/database/08_rls_tenant_isolation.sql` (199): aislamiento efectivo por organización, propiedad y departamento con identidades autenticadas simuladas, y denegación total a `anon`.
+- `supabase/tests/database/09_catalog_system.sql` (98): RLS/privilegios de las tablas de catálogo F05 (categorías, grupos/opciones, histórico), autoridad de RPCs de catálogo, histórico append-only, bucket `catalog-images` y `can_manage_catalog_image_path` (propiedad, `shared`, otra org/departamento), resolvers admin/efectivos por rol y ámbito.
+- E2E F05 (`f05-permissions`, harness temporal): `operador` en modo solo lectura en su departamento; administradores departamentales acotados; rechazo 403 de RPCs/REST y subida Storage fuera de ámbito; éxito dentro del ámbito; cambio de idioma y saneado de `next`.
+- Documentos relacionados: [RLS_POLICIES.md](RLS_POLICIES.md), [AUTHENTICATION.md](AUTHENTICATION.md), [SECURITY_PRINCIPLES.md](SECURITY_PRINCIPLES.md), [CATALOGS.md](../catalogs/CATALOGS.md), [INHERITANCE.md](../catalogs/INHERITANCE.md), [IMAGES.md](../catalogs/IMAGES.md), [VALIDATION.md](../VALIDATION.md).

@@ -29,8 +29,11 @@ export function SiteHeader() {
           </span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <LanguageSelector />
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/login">{t("landing.staffAccess")}</Link>
+          </Button>
           <Button asChild size="sm" className="hidden sm:inline-flex">
             <Link href="/demo/guest">
               {t("landing.headerCta")}
